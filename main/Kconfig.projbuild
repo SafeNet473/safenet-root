@@ -1,0 +1,34 @@
+menu "SafeNet ESP (anchor / root)"
+
+config SN_ROOT_MAC
+    string "STA MAC of the root (all other boards are anchors)"
+    default "20:50:0d:d9:d3:90"
+
+config SN_MESH_CHANNEL
+    int "Wi-Fi channel (fixed, no channel switching)"
+    range 1 13
+    default 6
+
+config SN_MESH_MAX_LAYER
+    int "Max mesh layer"
+    range 2 25
+    default 6
+
+config SN_MESH_AP_CONNECTIONS
+    int "Max mesh children per board"
+    range 1 10
+    default 6
+
+config ANCHOR_UART_BAUD
+    int "UART baud rate to the nRF"
+    default 1000000
+
+config ANCHOR_UART_TX_GPIO
+    int "UART2 TX GPIO (to nRF P0.08)"
+    default 17
+
+config ANCHOR_UART_RX_GPIO
+    int "UART2 RX GPIO (from nRF P0.06)"
+    default 16
+
+endmenu

@@ -1,0 +1,21 @@
+# clangd (nvim) config for all SafeNet firmware projects.
+# The compile database is the merged ./compile_commands.json from
+# tools/compdb.py. Builds use GCC (Zephyr SDK / Espressif); strip the
+# GCC-only flags clang rejects so they don't show up as errors.
+CompileFlags:
+  Remove:
+    - -fno-printf-return-value
+    - -mfp16-format=*
+    - -fno-reorder-functions
+    - -fno-defer-pop
+    - --param=*
+    - -mlongcalls
+    - -mtext-section-literals
+    - -fstrict-volatile-bitfields
+    - -fno-tree-switch-conversion
+    - -fno-shrink-wrap
+    - -mdisable-hardware-atomics
+    - -fzero-init-padding-bits=*
+    - -fno-malloc-dce
+Diagnostics:
+  UnusedIncludes: None

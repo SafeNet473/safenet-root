@@ -1,0 +1,3 @@
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# Wi-Fi mesh alone fills ~95% of the default 1 MB app partition.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
