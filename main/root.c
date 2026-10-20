@@ -15,6 +15,8 @@
  *   SN t=<s> ATTACH w=<id> a=<anchor> cnt=<n> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> MOVE   w=<id> a=<old>-><new> cnt=<n> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> DETACH w=<id> a=<anchor> cnt=<n>
+ *   SN t=<s> ALERT  w=<id> a=<anchor> seq=<event_seq> kind=FALL|SOS|? rssi=<dBm>
+ *            (one per relaying anchor; the viewer de-duplicates on w + seq)
  *   SN t=<s> STALE  <type> w=<id> a=<anchor> cnt=<n> have a=<anchor> cnt=<n>
  *   SN t=<s> DUP    src=<id> seq=<n>
  *   SN t=<s> TABLE  w=<id> a=<anchor> state=attached|detached age=<s>
@@ -184,6 +186,20 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		} else {
 			on_detach(h.src_id, &a);
 		}
+		break;
+	}
+	case SN_T_ALERT: {
+		sn_alert_t al;
+
+		if (h.len != sizeof(al)) {
+			n_bad++;
+			return;
+		}
+		memcpy(&al, p, sizeof(al));
+		printf("SN t=%.1f ALERT w=%u a=%u seq=%u kind=%s rssi=%d\n", now_s(),
+		       al.wearable_id, h.src_id, al.event_seq,
+		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS" : "?",
+		       al.rssi);
 		break;
 	}
 	default:
