@@ -21,6 +21,13 @@
  *   SN t=<s> DUP    src=<id> seq=<n>
  *   SN t=<s> TABLE  w=<id> a=<anchor> state=attached|detached age=<s>
  *   SN t=<s> HELLO  mac=<anchor ESP> a=<id> layer=<n> rssi=<dBm> q=<n> up=<s> uok= ubad=
+ *
+ * Anchors on the scan-only firmware send SIGHTINGs instead of ATTACH/DETACH;
+ * sn_locate turns them into a location (the ATTACH table above stays for
+ * anchors still on the connect firmware):
+ *   SN t=<s> SIGHT  w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq>
+ *   SN t=<s> LOC    FOUND|MOVED|LOST w=<id> a=<anchor> from=<prev> rssi=<dBm> mac=<anchor ESP>
+ *   SN t=<s> WHERE  w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,...
  */
 #include <stdio.h>
 #include <string.h>
@@ -34,6 +41,7 @@
 
 #include "safenet_proto.h"
 #include "sn_esp.h"
+#include "sn_locate.h"
 
 static const char *TAG = "root";
 
@@ -42,6 +50,7 @@ static const char *TAG = "root";
 #define DUP_SLOTS      8
 #define DUP_WINDOW_MS  5000
 #define TABLE_EVERY_MS 10000
+#define LOC_TICK_MS    500
 
 typedef struct {
 	bool     valid, attached;
@@ -188,6 +197,19 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		}
 		break;
 	}
+	case SN_T_SIGHTING: {
+		sn_sighting_t s;
+
+		if (h.len != sizeof(s)) {
+			n_bad++;
+			return;
+		}
+		memcpy(&s, p, sizeof(s));
+		printf("SN t=%.1f SIGHT w=%u a=%u avg=%d max=%d n=%u seq=%u\n", now_s(),
+		       s.wearable_id, h.src_id, s.rssi_avg, s.rssi_max, s.n_heard, s.event_seq);
+		sn_loc_sighting(h.src_id, from->addr, &s, esp_timer_get_time());
+		break;
+	}
 	case SN_T_ALERT: {
 		sn_alert_t al;
 
@@ -227,6 +249,48 @@ static void rx_task(void *arg)
 	}
 }
 
+static void on_loc(enum sn_loc_change what, const struct sn_loc *loc, uint8_t prev)
+{
+	static const char *const name[] = {
+		[SN_LOC_FOUND] = "FOUND", [SN_LOC_MOVED] = "MOVED", [SN_LOC_LOST] = "LOST",
+	};
+
+	printf("SN t=%.1f LOC %s w=%u a=%u from=%u rssi=%d mac=" MACSTR "\n", now_s(),
+	       name[what], loc->wearable_id, loc->anchor_id, prev, loc->rssi_avg,
+	       MAC2STR(loc->anchor_mac));
+}
+
+static void loc_task(void *arg)
+{
+	while (1) {
+		vTaskDelay(pdMS_TO_TICKS(LOC_TICK_MS));
+		sn_loc_tick(esp_timer_get_time());
+	}
+}
+
+static void print_where(int64_t now)
+{
+	for (int i = SN_ID_WEAR_MIN; i <= SN_ID_WEAR_MAX; i++) {
+		struct sn_loc loc;
+		struct sn_loc_seen seen[SN_LOC_MAX_ANCHORS];
+		char list[SN_LOC_MAX_ANCHORS * 10] = "";
+		size_t len = 0;
+
+		if (!sn_loc_get(i, &loc)) {
+			continue;
+		}
+		size_t n = sn_loc_seen(i, now, seen, SN_LOC_MAX_ANCHORS);
+
+		for (size_t k = 0; k < n && len < sizeof(list); k++) {
+			len += snprintf(list + len, sizeof(list) - len, "%s%u:%d%s", k ? "," : "",
+					seen[k].anchor_id, seen[k].rssi_avg, seen[k].usable ? "" : "x");
+		}
+		printf("SN t=%.1f WHERE w=%d a=%u rssi=%d age=%.0f seen=%s\n", now / 1e6, i,
+		       loc.anchor_id, loc.rssi_avg, loc.last_us ? (now - loc.last_us) / 1e6 : -1.0,
+		       n ? list : "-");
+	}
+}
+
 static void table_task(void *arg)
 {
 	while (1) {
@@ -243,6 +307,7 @@ static void table_task(void *arg)
 				       w->conn_cnt, w->rssi, (now - w->t_us) / 1e6);
 			}
 		}
+		print_where(now);
 		printf("STAT t=%" PRIu32 "s role=ROOT anchors=%d rt=%d rx=%" PRIu32 " bad=%" PRIu32
 		       " dup=%" PRIu32 " stale=%" PRIu32 " hello=%" PRIu32 "\n",
 		       (uint32_t)(now / 1000000), sn_child_count, esp_mesh_get_routing_table_size(),
@@ -254,5 +319,7 @@ void root_start(void)
 {
 	ESP_LOGI(TAG, "root ready: waiting for anchors");
 	xTaskCreate(rx_task, "root_rx", 4096, NULL, 5, NULL);
+	sn_loc_init(on_loc);
 	xTaskCreate(table_task, "table", 3072, NULL, 2, NULL);
+	xTaskCreate(loc_task, "loc", 3072, NULL, 4, NULL);
 }
