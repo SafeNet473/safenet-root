@@ -28,6 +28,8 @@
  *   SN t=<s> SIGHT  w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq>
  *   SN t=<s> LOC    FOUND|MOVED|LOST w=<id> a=<anchor> from=<prev> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> WHERE  w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,...
+ *   SN t=<s> ALERTAT w=<id> seq=<event_seq> a=<anchor> rssi=<dBm> windows=<n> mac=<anchor ESP>
+ *            (once per event, about 5 s after its first ALERT: where it happened)
  */
 #include <stdio.h>
 #include <string.h>
@@ -222,6 +224,8 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		       al.wearable_id, h.src_id, al.event_seq,
 		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS" : "?",
 		       al.rssi);
+		sn_loc_alert(h.src_id, from->addr, al.wearable_id, al.event_seq, al.rssi,
+			     esp_timer_get_time());
 		break;
 	}
 	default:
@@ -258,6 +262,13 @@ static void on_loc(enum sn_loc_change what, const struct sn_loc *loc, uint8_t pr
 	printf("SN t=%.1f LOC %s w=%u a=%u from=%u rssi=%d mac=" MACSTR "\n", now_s(),
 	       name[what], loc->wearable_id, loc->anchor_id, prev, loc->rssi_avg,
 	       MAC2STR(loc->anchor_mac));
+}
+
+static void on_alert_at(const struct sn_loc_alert_at *at)
+{
+	printf("SN t=%.1f ALERTAT w=%u seq=%u a=%u rssi=%d windows=%u mac=" MACSTR "\n", now_s(),
+	       at->wearable_id, at->event_seq, at->anchor_id, at->rssi, at->n_windows,
+	       MAC2STR(at->anchor_mac));
 }
 
 static void loc_task(void *arg)
@@ -319,7 +330,7 @@ void root_start(void)
 {
 	ESP_LOGI(TAG, "root ready: waiting for anchors");
 	xTaskCreate(rx_task, "root_rx", 4096, NULL, 5, NULL);
-	sn_loc_init(on_loc);
+	sn_loc_init(on_loc, on_alert_at);
 	xTaskCreate(table_task, "table", 3072, NULL, 2, NULL);
 	xTaskCreate(loc_task, "loc", 3072, NULL, 4, NULL);
 }

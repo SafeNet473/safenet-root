@@ -19,6 +19,13 @@
  * So a MOVE means "the person is now clearly nearer another anchor", not "two
  * anchors raced" as with the W1 connection-based ATTACH/MOVE lines.
  *
+ * Where an alert happened is decided separately: the location above lags a
+ * walking person by the hold, and the first ALERT to arrive is mesh timing.
+ * The first ALERT of an event_seq opens a window of SN_LOC_ALERT_WINDOW_MS; when
+ * it ends, the anchor with the strongest mean rssi_avg (from at least
+ * SN_LOC_ALERT_MIN_WINDOWS usable sightings) is the answer. If no anchor has
+ * that many, the strongest ALERT packet is used instead (n_windows = 0).
+ *
  * The location is also the downlink route: anchor_mac is the anchor ESP the
  * root sends VOICE_* to.
  *
@@ -37,6 +44,8 @@
 #define SN_LOC_HYST_DB     5
 #define SN_LOC_HOLD_MS     2000
 #define SN_LOC_MAX_ANCHORS 8    /* anchors remembered per wearable; the weakest is replaced */
+#define SN_LOC_ALERT_WINDOW_MS   5000 /* replay of 2026-10-31: 10 s catches them walking away */
+#define SN_LOC_ALERT_MIN_WINDOWS 2
 
 /* A wearable's current location. anchor_id 0 = not located (LOST or never seen). */
 struct sn_loc {
@@ -70,7 +79,20 @@ enum sn_loc_change {
 typedef void (*sn_loc_cb_t)(enum sn_loc_change what, const struct sn_loc *loc,
 			    uint8_t prev_anchor);
 
-void sn_loc_init(sn_loc_cb_t cb);
+/* The anchor an alert settled on. */
+struct sn_loc_alert_at {
+	uint8_t  wearable_id;
+	uint16_t event_seq;
+	uint8_t  anchor_id;
+	uint8_t  anchor_mac[6];
+	int8_t   rssi;      /* mean rssi_avg, or the ALERT packet's if n_windows is 0 */
+	uint8_t  n_windows; /* sightings behind the mean */
+};
+
+/* Called with the lock released, once per event_seq. */
+typedef void (*sn_loc_alert_cb_t)(const struct sn_loc_alert_at *at);
+
+void sn_loc_init(sn_loc_cb_t cb, sn_loc_alert_cb_t alert_cb);
 
 /* One SN_T_SIGHTING after the root's (src_id, seq) de-duplication. anchor_id
  * is the header's src_id; anchor_mac the relaying ESP (sn_mesh rx callback).
@@ -78,8 +100,13 @@ void sn_loc_init(sn_loc_cb_t cb);
 void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
 		     const sn_sighting_t *s, int64_t now_us);
 
+/* One SN_T_ALERT, from each anchor that relays it. Opens the window on the first
+ * copy of a new event_seq; a newer event_seq settles the open one at once. */
+void sn_loc_alert(uint8_t anchor_id, const uint8_t anchor_mac[6], uint8_t wearable_id,
+		  uint16_t event_seq, int8_t rssi, int64_t now_us);
+
 /* Call every ~500 ms: expires sightings and completes holds even when no new
- * sighting arrives (LOST is only ever decided here). */
+ * sighting arrives (LOST is only ever decided here). Also settles alerts. */
 void sn_loc_tick(int64_t now_us);
 
 /* Returns false if the wearable has never been seen. */

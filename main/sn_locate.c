@@ -1,5 +1,6 @@
 /* Root: wearable location from anchor sightings. See sn_locate.h for the rule. */
 #include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +8,10 @@
 
 #define EXPIRE_US ((int64_t)SN_LOC_EXPIRE_MS * 1000)
 #define HOLD_US   ((int64_t)SN_LOC_HOLD_MS * 1000)
+#define ALERT_US  ((int64_t)SN_LOC_ALERT_WINDOW_MS * 1000)
+/* An older event_seq this long after the last one is a wearable with wiped
+ * settings, not a late copy. */
+#define ALERT_RESTART_US ((int64_t)30000 * 1000)
 
 struct seen {
 	bool     valid;
@@ -17,8 +22,27 @@ struct seen {
 	int64_t  t_us;
 };
 
+/* One anchor's sightings during an alert window. */
+struct tally {
+	uint8_t anchor_id; /* 0 = free */
+	uint8_t mac[6];
+	int32_t sum;
+	uint8_t n;
+};
+
+struct alert_win {
+	bool     used, open;
+	uint16_t seq;
+	int64_t  t_us;
+	uint8_t  pkt_anchor; /* strongest ALERT packet: the fallback */
+	uint8_t  pkt_mac[6];
+	int8_t   pkt_rssi;
+	struct tally tally[SN_LOC_MAX_ANCHORS];
+};
+
 struct wear {
 	struct sn_loc loc;
+	struct alert_win alert;
 	struct seen   seen[SN_LOC_MAX_ANCHORS];
 	uint8_t       hold_anchor; /* 0 = no move pending */
 	int64_t       hold_since_us;
@@ -28,6 +52,7 @@ struct wear {
 static struct wear *wears[SN_ID_WEAR_MAX + 1];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static sn_loc_cb_t user_cb;
+static sn_loc_alert_cb_t user_alert_cb;
 
 struct decision {
 	enum sn_loc_change what; /* 0 = none */
@@ -142,9 +167,68 @@ static void report(const struct decision *d)
 	}
 }
 
-void sn_loc_init(sn_loc_cb_t cb)
+/* Closes the window; returns the anchor it settled on. */
+static struct sn_loc_alert_at alert_settle(struct wear *w)
+{
+	struct alert_win *a = &w->alert;
+	struct sn_loc_alert_at at = {
+		.wearable_id = w->loc.wearable_id, .event_seq = a->seq,
+		.anchor_id = a->pkt_anchor, .rssi = a->pkt_rssi,
+	};
+	int32_t best_mean = INT32_MIN;
+
+	memcpy(at.anchor_mac, a->pkt_mac, 6);
+	for (int i = 0; i < SN_LOC_MAX_ANCHORS; i++) {
+		const struct tally *t = &a->tally[i];
+
+		if (t->anchor_id && t->n >= SN_LOC_ALERT_MIN_WINDOWS && t->sum / t->n > best_mean) {
+			best_mean = t->sum / t->n;
+			at.anchor_id = t->anchor_id;
+			memcpy(at.anchor_mac, t->mac, 6);
+			at.rssi = best_mean;
+			at.n_windows = t->n;
+		}
+	}
+	a->open = false;
+	return at;
+}
+
+static void alert_tally(struct alert_win *a, uint8_t anchor_id, const uint8_t mac[6], int8_t rssi)
+{
+	struct tally *t = NULL;
+
+	for (int i = 0; i < SN_LOC_MAX_ANCHORS && !t; i++) {
+		if (a->tally[i].anchor_id == anchor_id || a->tally[i].anchor_id == 0) {
+			t = &a->tally[i];
+		}
+	}
+	if (!t) {
+		return;
+	}
+	t->anchor_id = anchor_id;
+	memcpy(t->mac, mac, 6);
+	t->sum += rssi;
+	t->n++;
+}
+
+void sn_loc_init(sn_loc_cb_t cb, sn_loc_alert_cb_t alert_cb)
 {
 	user_cb = cb;
+	user_alert_cb = alert_cb;
+}
+
+static struct wear *wear_get(uint8_t id, uint16_t event_seq)
+{
+	struct wear *w = wears[id];
+
+	if (!w) {
+		w = wears[id] = calloc(1, sizeof(*w));
+		if (w) {
+			w->loc.wearable_id = id;
+			w->loc.event_seq = event_seq;
+		}
+	}
+	return w;
 }
 
 void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
@@ -157,16 +241,11 @@ void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
 	}
 	pthread_mutex_lock(&lock);
 
-	struct wear *w = wears[id];
+	struct wear *w = wear_get(id, s->event_seq);
 
 	if (!w) {
-		w = wears[id] = calloc(1, sizeof(*w));
-		if (!w) {
-			pthread_mutex_unlock(&lock);
-			return;
-		}
-		w->loc.wearable_id = id;
-		w->loc.event_seq = s->event_seq;
+		pthread_mutex_unlock(&lock);
+		return;
 	}
 
 	struct seen *e = find(w, anchor_id);
@@ -186,6 +265,9 @@ void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
 	}
 	if (usable(e, now_us)) {
 		w->loc.last_us = now_us;
+		if (w->alert.open) {
+			alert_tally(&w->alert, anchor_id, anchor_mac, s->rssi_avg);
+		}
 	}
 	if (anchor_id == w->loc.anchor_id) {
 		w->loc.rssi_avg = s->rssi_avg;
@@ -198,18 +280,65 @@ void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
 	report(&d);
 }
 
+void sn_loc_alert(uint8_t anchor_id, const uint8_t anchor_mac[6], uint8_t wearable_id,
+		  uint16_t event_seq, int8_t rssi, int64_t now_us)
+{
+	if (wearable_id < SN_ID_WEAR_MIN || wearable_id > SN_ID_WEAR_MAX) {
+		return;
+	}
+	pthread_mutex_lock(&lock);
+
+	struct wear *w = wear_get(wearable_id, event_seq);
+	struct sn_loc_alert_at at;
+	bool settled = false;
+
+	if (w) {
+		struct alert_win *a = &w->alert;
+
+		if (!a->used || sn_seq_newer(event_seq, a->seq) ||
+		    (event_seq != a->seq && now_us - a->t_us >= ALERT_RESTART_US)) {
+			if (a->open) {
+				at = alert_settle(w);
+				settled = true;
+			}
+			*a = (struct alert_win){
+				.used = true, .open = true, .seq = event_seq, .t_us = now_us,
+				.pkt_anchor = anchor_id, .pkt_rssi = rssi,
+			};
+			memcpy(a->pkt_mac, anchor_mac, 6);
+		} else if (a->open && event_seq == a->seq && rssi > a->pkt_rssi) {
+			a->pkt_anchor = anchor_id;
+			a->pkt_rssi = rssi;
+			memcpy(a->pkt_mac, anchor_mac, 6);
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	if (settled && user_alert_cb) {
+		user_alert_cb(&at);
+	}
+}
+
 void sn_loc_tick(int64_t now_us)
 {
 	for (int id = SN_ID_WEAR_MIN; id <= SN_ID_WEAR_MAX; id++) {
 		pthread_mutex_lock(&lock);
 
 		struct decision d = { 0 };
+		struct sn_loc_alert_at at;
+		bool settled = false;
 
 		if (wears[id]) {
 			d = decide(wears[id], now_us, true);
+			if (wears[id]->alert.open && now_us - wears[id]->alert.t_us >= ALERT_US) {
+				at = alert_settle(wears[id]);
+				settled = true;
+			}
 		}
 		pthread_mutex_unlock(&lock);
 		report(&d);
+		if (settled && user_alert_cb) {
+			user_alert_cb(&at);
+		}
 	}
 }
 
