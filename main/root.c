@@ -44,6 +44,7 @@
 #include "safenet_proto.h"
 #include "sn_esp.h"
 #include "sn_locate.h"
+#include "sn_voice_test.h"
 
 static const char *TAG = "root";
 
@@ -167,7 +168,13 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 			printf("SN t=%.1f HELLO mac=" MACSTR " a=%u layer=%u rssi=%d q=%u up=%" PRIu32
 			       " uok=%u ubad=%u\n", now_s(), MAC2STR(from->addr), h.src_id, k.layer,
 			       k.parent_rssi, k.queued, k.uptime_s, k.uart_ok, k.uart_bad);
+			sn_voice_test_hello(h.src_id, from->addr);
 		}
+		return;
+	}
+	if (h.type == SN_T_VOICE_UP || h.type == SN_T_VOICE_STATE) {
+		/* Never de-duplicated: frame numbers order them. */
+		sn_voice_test_rx(h.src_id, h.type, b + sizeof(h), h.len);
 		return;
 	}
 	if (is_dup(h.src_id, h.seq)) {
@@ -329,6 +336,7 @@ static void table_task(void *arg)
 void root_start(void)
 {
 	ESP_LOGI(TAG, "root ready: waiting for anchors");
+	sn_voice_test_start(); /* before rx_task, which calls into it */
 	xTaskCreate(rx_task, "root_rx", 4096, NULL, 5, NULL);
 	sn_loc_init(on_loc, on_alert_at);
 	xTaskCreate(table_task, "table", 3072, NULL, 2, NULL);

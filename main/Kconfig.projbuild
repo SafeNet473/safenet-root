@@ -31,4 +31,21 @@ config ANCHOR_UART_RX_GPIO
     int "UART2 RX GPIO (from nRF P0.06)"
     default 16
 
+config SN_VOICE_TEST
+    bool "Test only: root measures the voice path to each anchor"
+    default n
+    help
+        The root opens a stream to the first anchors it hears and sends probe
+        frames at the call rate. Anchors must run SN_VOICE_LOOPBACK on the nRF.
+
+config SN_VOICE_TEST_DOWN_BATCH
+    int "Test: frames per downlink mesh packet"
+    range 1 5
+    default 2
+
+config SN_VOICE_TEST_UP_BATCH
+    int "Test: frames per uplink mesh packet"
+    range 1 5
+    default 2
+
 endmenu

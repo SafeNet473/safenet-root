@@ -1,5 +1,6 @@
 # safenet_proto.h and sn_link.h live at the repo root.
 idf_component_register(SRCS "main.c" "anchor.c" "root.c" "sn_locate.c"
+                         "sn_voice_relay.c" "sn_voice_test.c"
                     INCLUDE_DIRS "." "../.."
                     PRIV_REQUIRES esp_driver_uart esp_driver_gpio esp_wifi esp_netif
                                   esp_event nvs_flash esp_timer)
