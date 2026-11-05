@@ -26,8 +26,9 @@
  * SN_LOC_ALERT_MIN_WINDOWS usable sightings) is the answer. If no anchor has
  * that many, the strongest ALERT packet is used instead (n_windows = 0).
  *
- * The location is also the downlink route: anchor_mac is the anchor ESP the
- * root sends VOICE_* to.
+ * The location does not move a call: sn_calls.h pins each call to its anchor
+ * until that link fails, and uses sn_loc_seen() to choose the next anchor. The
+ * wearable stops beaconing during a call, so a LOST or MOVED then means nothing.
  *
  * Plain C, no ESP-IDF calls: the caller passes the time, so the rule can be
  * unit-tested on the PC with made-up sightings. Internally locked; safe from
