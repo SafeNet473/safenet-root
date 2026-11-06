@@ -193,6 +193,11 @@ static void report(struct stream *s)
 	       esp_timer_get_time() / 1e6, s->anchor_id, s->state, s->sent, s->rx, s->lost,
 	       s->audio, s->send_err, s->wear_rx, s->wear_miss, s->pi_rx, s->pi_drop, s->pi_gaps,
 	       s->rtt_n ? s->rtt_sum_us / 1000.0 / s->rtt_n : 0.0, p99, s->rtt_max_us / 1000.0);
+	uint32_t prx, pbad, pdrop;
+
+	sn_pi_link_stats(&prx, &pbad, &pdrop);
+	printf("SN t=%.1f VTEST pi_uart rx=%" PRIu32 " bad=%" PRIu32 " tx_drop=%" PRIu32 "\n",
+	       esp_timer_get_time() / 1e6, prx, pbad, pdrop);
 	s->rtt_n = s->rtt_sum_us = s->rtt_max_us = 0;
 	memset(s->hist, 0, sizeof(s->hist));
 }

@@ -109,3 +109,10 @@ int sn_pi_link_send(uint8_t type, uint8_t wearable_id, const void *payload, uint
 	xSemaphoreGive(tx_mu);
 	return ret;
 }
+
+void sn_pi_link_stats(uint32_t *rx, uint32_t *bad, uint32_t *tx_drop)
+{
+	*rx = n_rx;
+	*bad = n_bad;
+	*tx_drop = n_tx_drop;
+}

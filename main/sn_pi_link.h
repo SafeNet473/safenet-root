@@ -22,3 +22,7 @@ void sn_pi_link_start(sn_pi_rx_cb_t cb);
 
 /* Queues one message; never blocks. Returns 0, or -1 if the queue is full (counted). */
 int sn_pi_link_send(uint8_t type, uint8_t wearable_id, const void *payload, uint8_t len);
+
+/* Frames received (header checked), rejected (COBS, CRC or header), and sends
+ * dropped because the TX buffer was full. */
+void sn_pi_link_stats(uint32_t *rx, uint32_t *bad, uint32_t *tx_drop);
