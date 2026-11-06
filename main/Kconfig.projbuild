@@ -9,6 +9,14 @@ config SN_MESH_CHANNEL
     range 1 13
     default 6
 
+config SN_MESH_ID_LAST
+    hex "Last byte of the mesh ID"
+    range 0x00 0xff
+    default 0x03
+    help
+        Boards with different values never join each other's mesh. Change it
+        when another SafeNet mesh is running nearby.
+
 config SN_MESH_MAX_LAYER
     int "Max mesh layer"
     range 2 25
