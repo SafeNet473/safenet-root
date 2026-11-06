@@ -281,14 +281,23 @@ void sn_calls_alert(uint8_t w, uint16_t event_seq, uint8_t kind, int64_t now)
 	if (kind != SN_EVT_FALL && kind != SN_EVT_SOS) {
 		goto out;
 	}
-	if (c) {
+	if (c && !c->live && kind == SN_EVT_SOS) {
 		/* Red during a fall's grace: the wearable goes live now; so do we. */
-		if (kind == SN_EVT_SOS && !c->live) {
-			c->kind = SN_EVT_SOS;
-			c->grace_end_us = now;
-			c->waiting_location = false;
-		}
+		c->kind = SN_EVT_SOS;
+		c->grace_end_us = now;
+		c->waiting_location = false;
 		goto out;
+	}
+	if (c) {
+		/* A new event from a wearable that still has a call: it rebooted
+		 * (the old alarm is gone) or a new incident began. End the old call
+		 * and start over, or the stale call keeps the new alert out
+		 * (2026-11-06: a rebooted wearable's fall joined the old call, which
+		 * then timed out). */
+		close_link(c, SN_VOICE_R_ROOT_CLOSED);
+		event(c, SN_CALL_PH_ENDED, SN_VOICE_R_NONE);
+		free_call(c);
+		c = NULL;
 	}
 	for (int i = 0; i < SN_CALLS_MAX && !c; i++) {
 		if (!calls[i].used) {

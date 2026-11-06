@@ -282,5 +282,20 @@ int main(void)
 	state(3, st6, SN_VOICE_CLOSED, SN_VOICE_R_CONN_FAILED);
 	assert(rec.open_anchor == 2);
 	puts("ok: live call follows the anchor's CONN_FAILED");
+
+	/* 7. A new alert (the wearable rebooted) while the old call still runs:
+	 * the old call ends and a new one starts. */
+	int ends = 0, graces = 0;
+	uint8_t old_stream = st6;
+
+	rec.n_phases = 0;
+	sn_calls_alert(95, 2, SN_EVT_FALL, now);
+	for (int i = 0; i < rec.n_phases; i++) {
+		ends += rec.phases[i] == SN_CALL_PH_ENDED;
+		graces += rec.phases[i] == SN_CALL_PH_GRACE;
+	}
+	assert(ends == 1 && graces == 1);
+	assert(sn_calls_status(cs, 2) == 1 && cs[0].stream_id != old_stream && !cs[0].live);
+	puts("ok: new alert during an old call starts a new call");
 	return 0;
 }
