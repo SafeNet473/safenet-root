@@ -39,6 +39,14 @@ config ANCHOR_UART_RX_GPIO
     int "UART2 RX GPIO (from nRF P0.06)"
     default 16
 
+config SN_PI_UART_TX_GPIO
+    int "Root: UART1 TX GPIO, to the Pi's RXD"
+    default 25
+
+config SN_PI_UART_RX_GPIO
+    int "Root: UART1 RX GPIO, from the Pi's TXD"
+    default 26
+
 config SN_VOICE_TEST
     bool "Test only: root measures the voice path to each anchor"
     default n

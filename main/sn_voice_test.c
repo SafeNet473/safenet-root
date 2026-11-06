@@ -23,6 +23,7 @@ void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, s
 #include "esp_log.h"
 
 #include "safenet_proto.h"
+#include "sn_pi_link.h"
 
 static const char *TAG = "vtest";
 
@@ -35,6 +36,9 @@ static const char *TAG = "vtest";
 #define BUCKET_MS       5
 #define BUCKETS         100 /* the last one holds everything from 495 ms up */
 #define DOWN_BATCH      CONFIG_SN_VOICE_TEST_DOWN_BATCH
+#define PI_FRESH_US     200000 /* Pi frames this recent replace the probes */
+#define PI_QUEUE        12
+#define PI_PREBUFFER    4 /* frames held before playing: the Pi's pacing jitters */
 
 struct stream {
 	bool used;
@@ -50,6 +54,13 @@ struct stream {
 	uint16_t rx_next;
 	uint16_t wear_rx, wear_miss;
 	uint32_t sent, rx, audio, lost, send_err;
+	bool live_told;
+	int64_t pi_last_us;
+	uint8_t pi_n;
+	bool pi_playing;
+	uint32_t pi_gaps;
+	uint8_t pi_frames[PI_QUEUE][SN_VOICE_FRAME_OCTETS];
+	uint32_t pi_rx, pi_drop;
 	uint32_t rtt_n, rtt_sum_us, rtt_max_us;
 	uint32_t hist[BUCKETS];
 };
@@ -122,8 +133,32 @@ static void send_frames(struct stream *s, int idx)
 
 	memset(p, 0, sizeof(p));
 	memcpy(p, &d, sizeof(d));
+	xSemaphoreTake(mu, portMAX_DELAY);
+	bool pi = esp_timer_get_time() - s->pi_last_us < PI_FRESH_US;
+
 	for (int i = 0; i < DOWN_BATCH; i++) {
 		uint8_t *f = p + sizeof(d) + i * SN_VOICE_FRAME_OCTETS;
+
+		if (pi) {
+			/* The Pi's audio, renumbered to this stream: the anchor buffers
+			 * by frame number. Start once PI_PREBUFFER frames wait; an empty
+			 * queue then means a silent slot and a new prebuffer. */
+			if (!s->pi_playing && s->pi_n >= PI_PREBUFFER) {
+				s->pi_playing = true;
+			}
+			if (s->pi_playing && s->pi_n == 0) {
+				s->pi_playing = false;
+				s->pi_gaps++;
+			}
+			if (s->pi_playing) {
+				memcpy(f, s->pi_frames[0], SN_VOICE_FRAME_OCTETS);
+				memmove(s->pi_frames[0], s->pi_frames[1],
+					(size_t)(--s->pi_n) * SN_VOICE_FRAME_OCTETS);
+			}
+			s->tx_counter++;
+			continue;
+		}
+
 		sn_voice_probe_t probe = {
 			.session = SN_VOICE_SESSION_PROBE,
 			.counter = s->tx_counter++,
@@ -132,7 +167,6 @@ static void send_frames(struct stream *s, int idx)
 		memcpy(f, &probe, sizeof(probe));
 		memcpy(f + sizeof(probe), &now, sizeof(now)); /* echoed back for the RTT */
 	}
-	xSemaphoreTake(mu, portMAX_DELAY);
 	if (send_to(s, SN_T_VOICE_DATA, p, sizeof(p), false) == ESP_OK) {
 		s->sent += DOWN_BATCH;
 	} else {
@@ -154,9 +188,10 @@ static void report(struct stream *s)
 	}
 	printf("SN t=%.1f VTEST a=%u state=%u sent=%" PRIu32 " rx=%" PRIu32 " lost=%" PRIu32
 	       " audio=%" PRIu32 " send_err=%" PRIu32 " wear_rx=%u wear_miss=%u"
+	       " pi_rx=%" PRIu32 " pi_drop=%" PRIu32 " pi_gaps=%" PRIu32
 	       " rtt avg=%.1f p99=%" PRIu32 " max=%.1f\n",
 	       esp_timer_get_time() / 1e6, s->anchor_id, s->state, s->sent, s->rx, s->lost,
-	       s->audio, s->send_err, s->wear_rx, s->wear_miss,
+	       s->audio, s->send_err, s->wear_rx, s->wear_miss, s->pi_rx, s->pi_drop, s->pi_gaps,
 	       s->rtt_n ? s->rtt_sum_us / 1000.0 / s->rtt_n : 0.0, p99, s->rtt_max_us / 1000.0);
 	s->rtt_n = s->rtt_sum_us = s->rtt_max_us = 0;
 	memset(s->hist, 0, sizeof(s->hist));
@@ -218,9 +253,44 @@ static void test_task(void *arg)
 	}
 }
 
+/* Pi -> root: VOICE_DATA frames for stream_id, queued for send_frames(). */
+static void from_pi(const sn_hdr_t *h, const uint8_t *payload, size_t n)
+{
+	sn_voice_data_t d;
+
+	if (h->type != SN_T_VOICE_DATA || n < sizeof(d)) {
+		return;
+	}
+	memcpy(&d, payload, sizeof(d));
+	if (d.frame_len != SN_VOICE_FRAME_OCTETS || d.stream_id < 1 ||
+	    d.stream_id > SN_VOICE_TEST_STREAMS ||
+	    sizeof(d) + (size_t)d.n_frames * d.frame_len != n) {
+		return;
+	}
+	xSemaphoreTake(mu, portMAX_DELAY);
+
+	struct stream *s = &streams[d.stream_id - 1];
+
+	for (int i = 0; i < d.n_frames; i++) {
+		if (s->pi_n == PI_QUEUE) {
+			/* The Pi runs ahead: drop the oldest to keep the delay down. */
+			memmove(s->pi_frames[0], s->pi_frames[1],
+				(PI_QUEUE - 1) * SN_VOICE_FRAME_OCTETS);
+			s->pi_n--;
+			s->pi_drop++;
+		}
+		memcpy(s->pi_frames[s->pi_n++], payload + sizeof(d) + (size_t)i * d.frame_len,
+		       d.frame_len);
+		s->pi_rx++;
+	}
+	s->pi_last_us = esp_timer_get_time();
+	xSemaphoreGive(mu);
+}
+
 void sn_voice_test_start(void)
 {
 	mu = xSemaphoreCreateMutex();
+	sn_pi_link_start(from_pi);
 	xTaskCreate(test_task, "vtest", 4096, NULL, 7, NULL);
 	ESP_LOGW(TAG, "voice path test build: batch down %d up %d", DOWN_BATCH,
 		 CONFIG_SN_VOICE_TEST_UP_BATCH);
@@ -307,6 +377,30 @@ static void on_up(struct stream *s, const uint8_t *payload, size_t n)
 		s->rx_next = probe.counter + 1;
 		if (probe.session != SN_VOICE_SESSION_PROBE) {
 			s->audio++;
+			if (!s->live_told) {
+				const sn_call_event_t e = {
+					.stream_id = (uint8_t)(s - streams) + 1,
+					.wearable_id = TEST_WEARABLE, .anchor_id = s->anchor_id,
+					.kind = SN_EVT_SOS, .phase = SN_CALL_PH_LIVE,
+				};
+
+				s->live_told = true;
+				sn_pi_link_send(SN_T_CALL_EVENT, TEST_WEARABLE, &e, sizeof(e));
+				printf("SN t=%.1f VTEST live a=%u: audio to the Pi\n",
+				       esp_timer_get_time() / 1e6, s->anchor_id);
+			}
+
+			uint8_t one[sizeof(sn_voice_data_t) + SN_VOICE_FRAME_OCTETS];
+			sn_voice_data_t od = {
+				.stream_id = (uint8_t)(s - streams) + 1, .n_frames = 1,
+				.frame_len = d.frame_len, .first_frame = d.first_frame + i,
+			};
+
+			if (d.frame_len == SN_VOICE_FRAME_OCTETS) {
+				memcpy(one, &od, sizeof(od));
+				memcpy(one + sizeof(od), f, d.frame_len);
+				sn_pi_link_send(SN_T_VOICE_UP, TEST_WEARABLE, one, sizeof(one));
+			}
 			continue;
 		}
 		s->rx++;
