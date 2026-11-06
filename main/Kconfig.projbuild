@@ -47,6 +47,13 @@ config SN_PI_UART_RX_GPIO
     int "Root: UART1 RX GPIO, from the Pi's TXD"
     default 26
 
+config SN_PI_UART_BAUD
+    int "Root: UART1 baud rate to the Pi"
+    default 921600
+    help
+        At 1 Mbaud from an FT232R, about 1.5% of frames into the root
+        failed their CRC (2026-11-05).
+
 config SN_VOICE_TEST
     bool "Test only: root measures the voice path to each anchor"
     default n

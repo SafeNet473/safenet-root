@@ -1,5 +1,5 @@
 #pragma once
-/* Root ESP <-> Raspberry Pi or thin client over UART1 at 1 Mbaud, sn_link.h
+/* Root ESP <-> Raspberry Pi or thin client over UART1 (CONFIG_SN_PI_UART_BAUD), sn_link.h
  * framing, bodies with sn_hdr_t. UART0 stays the text console for the dashboard.
  *
  * Root -> Pi: SN_T_CALL_EVENT, SN_T_VOICE_UP (audio frames only).
@@ -11,9 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sdkconfig.h"
 #include "safenet_proto.h"
 
-#define SN_PI_LINK_BAUD 1000000
+#define SN_PI_LINK_BAUD CONFIG_SN_PI_UART_BAUD
 
 /* Runs in the link's rx task; don't block. Header already checked. */
 typedef void (*sn_pi_rx_cb_t)(const sn_hdr_t *h, const uint8_t *payload, size_t n);
