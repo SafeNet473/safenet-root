@@ -101,8 +101,10 @@ int sn_pi_link_send(uint8_t type, uint8_t wearable_id, const void *payload, uint
 
 	size_t n = sn_link_pack(body, sizeof(h) + len, frame);
 
-	/* Never wait on a stalled Pi: drop when the TX buffer is full. */
-	if (n == 0 || uart_tx_chars(PI_UART, (const char *)frame, n) != (int)n) {
+	/* uart_tx_chars() only fills the 128-byte hardware FIFO and cut frames
+	 * short. uart_write_bytes() queues into the driver's 8 KB ring buffer:
+	 * about 90 ms of traffic, so it only blocks if the Pi stops reading. */
+	if (n == 0 || uart_write_bytes(PI_UART, (const char *)frame, n) != (int)n) {
 		n_tx_drop++;
 		ret = -1;
 	}
