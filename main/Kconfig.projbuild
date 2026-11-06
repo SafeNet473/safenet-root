@@ -54,6 +54,15 @@ config SN_PI_UART_BAUD
         At 1 Mbaud from an FT232R, about 1.5% of frames into the root
         failed their CRC (2026-11-05).
 
+config SN_CALLS
+    bool "Root: voice calls (sn_calls)"
+    depends on !SN_VOICE_TEST
+    default y
+    help
+        Alerts become calls: picks and probes an anchor, goes live at the end
+        of the grace period, moves a failing call to another anchor. The Pi
+        (UART1) gets the audio.
+
 config SN_VOICE_TEST
     bool "Test only: root measures the voice path to each anchor"
     default n

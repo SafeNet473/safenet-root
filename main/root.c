@@ -45,6 +45,7 @@
 #include "sn_esp.h"
 #include "sn_locate.h"
 #include "sn_voice_test.h"
+#include "sn_calls_root.h"
 
 static const char *TAG = "root";
 
@@ -169,12 +170,14 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 			       " uok=%u ubad=%u\n", now_s(), MAC2STR(from->addr), h.src_id, k.layer,
 			       k.parent_rssi, k.queued, k.uptime_s, k.uart_ok, k.uart_bad);
 			sn_voice_test_hello(h.src_id, from->addr);
+			sn_calls_root_hello(h.src_id, from->addr, &k);
 		}
 		return;
 	}
 	if (h.type == SN_T_VOICE_UP || h.type == SN_T_VOICE_STATE) {
 		/* Never de-duplicated: frame numbers order them. */
 		sn_voice_test_rx(h.src_id, h.type, b + sizeof(h), h.len);
+		sn_calls_root_rx(h.src_id, from->addr, h.type, b + sizeof(h), h.len);
 		return;
 	}
 	if (is_dup(h.src_id, h.seq)) {
@@ -233,6 +236,7 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		       : al.kind == SN_EVT_CANCEL ? "CANCEL" : "?",
 		       al.rssi);
 		sn_voice_test_alert(h.src_id, al.wearable_id, al.kind);
+		sn_calls_root_alert(&al);
 		sn_loc_alert(h.src_id, from->addr, al.wearable_id, al.event_seq, al.rssi,
 			     esp_timer_get_time());
 		break;
@@ -275,6 +279,7 @@ static void on_loc(enum sn_loc_change what, const struct sn_loc *loc, uint8_t pr
 
 static void on_alert_at(const struct sn_loc_alert_at *at)
 {
+	sn_calls_root_alert_at(at);
 	printf("SN t=%.1f ALERTAT w=%u seq=%u a=%u rssi=%d windows=%u mac=" MACSTR "\n", now_s(),
 	       at->wearable_id, at->event_seq, at->anchor_id, at->rssi, at->n_windows,
 	       MAC2STR(at->anchor_mac));
@@ -339,6 +344,7 @@ void root_start(void)
 {
 	ESP_LOGI(TAG, "root ready: waiting for anchors");
 	sn_voice_test_start(); /* before rx_task, which calls into it */
+	sn_calls_root_start();
 	xTaskCreate(rx_task, "root_rx", 4096, NULL, 5, NULL);
 	sn_loc_init(on_loc, on_alert_at);
 	xTaskCreate(table_task, "table", 3072, NULL, 2, NULL);

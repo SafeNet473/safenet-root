@@ -52,8 +52,8 @@ struct sn_calls_ops {
 	/* Best-effort mesh send of one VOICE_DATA body's frames (probes or Pi audio). */
 	void (*down)(const uint8_t anchor_mac[6], uint8_t wearable_id, const uint8_t *payload,
 		     size_t n);
-	/* To the Pi. */
-	void (*up)(const uint8_t *payload, size_t n);
+	/* To the Pi: one VOICE_UP payload holding one audio frame. */
+	void (*up)(uint8_t wearable_id, const uint8_t *payload, size_t n);
 	void (*event)(const sn_call_event_t *e);
 };
 
@@ -66,7 +66,8 @@ void sn_calls_alert_at(const struct sn_loc_alert_at *at, int64_t now_us);
 void sn_calls_voice_state(uint8_t anchor_id, const uint8_t anchor_mac[6],
 			  const sn_voice_state_t *s, int64_t now_us);
 void sn_calls_voice_up(uint8_t anchor_id, const uint8_t *payload, size_t n, int64_t now_us);
-void sn_calls_hello(uint8_t anchor_id, const sn_hello_t *h, int64_t now_us);
+void sn_calls_hello(uint8_t anchor_id, const uint8_t anchor_mac[6], const sn_hello_t *h,
+		    int64_t now_us);
 
 /* From the Pi link. */
 void sn_calls_pi_data(const uint8_t *payload, size_t n, int64_t now_us);
@@ -74,3 +75,15 @@ void sn_calls_pi_close(uint8_t stream_id, int64_t now_us);
 
 /* Call every ~10 ms: runs timers and paces probe frames. */
 void sn_calls_tick(int64_t now_us);
+
+/* For console lines and tests. */
+struct sn_calls_status {
+	uint8_t stream_id, wearable_id, anchor_id;
+	bool live, repairing;
+	uint8_t vstate;      /* enum sn_voice_state, as last reported */
+	uint32_t probe_rx, probe_lost, up_audio, pi_rx, pi_gaps;
+	uint16_t wear_rx, wear_miss;
+	uint8_t n_tried;     /* anchors tried since the last fresh start */
+};
+
+size_t sn_calls_status(struct sn_calls_status *out, size_t max);
