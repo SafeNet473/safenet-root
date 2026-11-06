@@ -2,7 +2,11 @@
  *   SN t=<s> CALL <GRACE|LIVE|REPAIRING|ENDED|CANCELLED|NO_CALL> w=<id> a=<anchor>
  *              stream=<id> kind=<FALL|SOS> reason=<n>
  *   SN t=<s> CALLSTAT stream=<id> w=<id> a=<anchor> live=<0|1> vstate=<n>
- *              probe_rx=<n> probe_lost=<n> audio=<n> pi_rx=<n> pi_gaps=<n> tried=<n> */
+ *              probe_rx=<n> probe_lost=<n> audio=<n> pi_rx=<n> pi_gaps=<n> tried=<n>
+ *   SN t=<s> REMOTE <call|end> w=<id> <ok|busy|none>
+ *
+ * Console input (test only, for walk tests): "call <id>" calls a wearable that
+ * raised no alert, "end <id>" ends its call. The dashboard sends them. */
 #include "sdkconfig.h"
 #include "sn_calls_root.h"
 
@@ -25,6 +29,7 @@ void sn_calls_root_rx(uint8_t a, const uint8_t mac[6], uint8_t type, const uint8
 #include "esp_mesh.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "driver/uart.h"
 
 #include "sn_calls.h"
 #include "sn_pi_link.h"
@@ -183,6 +188,64 @@ static void tick_task(void *arg)
 	}
 }
 
+#if CONFIG_ESP_CONSOLE_UART_NUM == 0
+/* One console line: "call <id>" or "end <id>". */
+static void console_line(const char *line)
+{
+	char cmd[8];
+	unsigned w;
+
+	if (sscanf(line, "%7s %u", cmd, &w) != 2 || w > 255) {
+		return;
+	}
+	int64_t now = esp_timer_get_time();
+
+	if (strcmp(cmd, "call") == 0) {
+		printf("SN t=%.1f REMOTE call w=%u %s\n", now / 1e6, w,
+		       sn_calls_remote_call(w, now) ? "ok" : "busy");
+	} else if (strcmp(cmd, "end") == 0) {
+		printf("SN t=%.1f REMOTE end w=%u %s\n", now / 1e6, w,
+		       sn_calls_remote_end(w, now) ? "ok" : "none");
+	}
+}
+
+/* Reads the console UART's RX. Output keeps going through the console as before. */
+static void console_task(void *arg)
+{
+	char line[32];
+	size_t n = 0;
+
+	(void)arg;
+	while (1) {
+		uint8_t ch;
+
+		if (uart_read_bytes(UART_NUM_0, &ch, 1, portMAX_DELAY) != 1) {
+			continue;
+		}
+		if (ch == '\r' || ch == '\n') {
+			line[n] = '\0';
+			if (n) {
+				console_line(line);
+			}
+			n = 0;
+		} else if (n < sizeof(line) - 1) {
+			line[n++] = (char)ch;
+		}
+	}
+}
+
+static void console_start(void)
+{
+	if (uart_driver_install(UART_NUM_0, 256, 0, 0, NULL, 0) != ESP_OK) {
+		ESP_LOGW(TAG, "console input off: UART0 driver install failed");
+		return;
+	}
+	xTaskCreate(console_task, "calls_console", 3072, NULL, 3, NULL);
+}
+#else
+static void console_start(void) {}
+#endif
+
 void sn_calls_root_start(void)
 {
 	rel_q = xQueueCreate(8, sizeof(struct rel_item));
@@ -190,6 +253,7 @@ void sn_calls_root_start(void)
 	sn_pi_link_start(from_pi);
 	xTaskCreate(rel_task, "calls_rel", 4096, NULL, 6, NULL);
 	xTaskCreate(tick_task, "calls_tick", 4096, NULL, 7, NULL);
+	console_start();
 	ESP_LOGI(TAG, "call manager ready: %d calls at most", SN_CALLS_MAX);
 }
 

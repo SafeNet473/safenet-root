@@ -297,5 +297,38 @@ int main(void)
 	assert(ends == 1 && graces == 1);
 	assert(sn_calls_status(cs, 2) == 1 && cs[0].stream_id != old_stream && !cs[0].live);
 	puts("ok: new alert during an old call starts a new call");
+
+	/* 8. Remote call (walk-test builds): the root calls a wearable with no
+	 * alert, through the anchor that hears it best; it goes live after the
+	 * SOS grace and ends from the root. The wearable's next real alert still
+	 * starts a call, and a repeat of its old one does not. */
+	reset();
+	for (int i = 0; i < 3; i++) {
+		sight(91, 2, -70);
+		sight(91, 3, -55);
+		now += 1000000;
+	}
+	sn_calls_alert(91, 4, SN_EVT_SOS, now); /* an earlier real alert, seq 4 */
+	assert(sn_calls_remote_end(91, now));
+	assert(!sn_calls_remote_end(91, now));
+	memset(&rec, 0, sizeof(rec));
+	assert(sn_calls_remote_call(91, now));
+	assert(!sn_calls_remote_call(91, now)); /* already calling */
+	assert(rec.last_event.phase == SN_CALL_PH_GRACE && rec.last_event.kind == SN_EVT_SOS);
+	assert(rec.opens == 1 && rec.open_anchor == 3);
+	uint8_t st8 = rec.stream;
+
+	state(3, st8, SN_VOICE_STREAMING, 0);
+	run(SN_GRACE_SOS_MS + 100, 3, st8, 0, 0);
+	assert(had_phase(SN_CALL_PH_LIVE));
+	assert(sn_calls_remote_end(91, now));
+	assert(rec.last_event.phase == SN_CALL_PH_ENDED && rec.close_anchor == 3);
+	assert(sn_calls_status(cs, 2) == 0);
+	rec.n_phases = 0;
+	sn_calls_alert(91, 4, SN_EVT_SOS, now);
+	assert(rec.n_phases == 0); /* the old alert, relayed late: ignored */
+	sn_calls_alert(91, 5, SN_EVT_SOS, now);
+	assert(had_phase(SN_CALL_PH_GRACE));
+	puts("ok: remote call starts, goes live, ends, and leaves alerts working");
 	return 0;
 }

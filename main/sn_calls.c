@@ -259,6 +259,41 @@ void sn_calls_init(const struct sn_calls_ops *o)
 	pthread_mutex_unlock(&lock);
 }
 
+/* Lock held, no call for w. Starts one: GRACE, then LIVE at the grace end. */
+static void begin_call(uint8_t w, uint16_t event_seq, uint8_t kind, int64_t now)
+{
+	struct call *c = NULL;
+
+	for (int i = 0; i < SN_CALLS_MAX && !c; i++) {
+		if (!calls[i].used) {
+			c = &calls[i];
+		}
+	}
+	if (!c) {
+		struct call none = {.wearable = w, .kind = kind};
+
+		event(&none, SN_CALL_PH_NO_CALL, SN_VOICE_R_BUSY);
+		return;
+	}
+	free_call(c);
+	c->used = true;
+	c->wearable = w;
+	c->kind = kind;
+	c->event_seq = event_seq;
+	c->stream_id = next_stream++;
+	if (next_stream == 0) {
+		next_stream = 1;
+	}
+	c->start_us = now;
+	c->grace_end_us = now + (kind == SN_EVT_SOS ? SN_GRACE_SOS_MS : SN_GRACE_FALL_MS) * 1000LL;
+	event(c, SN_CALL_PH_GRACE, SN_VOICE_R_NONE);
+	if (kind == SN_EVT_SOS) {
+		move_on(c, false, now); /* current location, now */
+	} else {
+		c->waiting_location = true;
+	}
+}
+
 void sn_calls_alert(uint8_t w, uint16_t event_seq, uint8_t kind, int64_t now)
 {
 	pthread_mutex_lock(&lock);
@@ -297,38 +332,41 @@ void sn_calls_alert(uint8_t w, uint16_t event_seq, uint8_t kind, int64_t now)
 		close_link(c, SN_VOICE_R_ROOT_CLOSED);
 		event(c, SN_CALL_PH_ENDED, SN_VOICE_R_NONE);
 		free_call(c);
-		c = NULL;
 	}
-	for (int i = 0; i < SN_CALLS_MAX && !c; i++) {
-		if (!calls[i].used) {
-			c = &calls[i];
-		}
-	}
-	if (!c) {
-		struct call none = {.wearable = w, .kind = kind};
-
-		event(&none, SN_CALL_PH_NO_CALL, SN_VOICE_R_BUSY);
-		goto out;
-	}
-	free_call(c);
-	c->used = true;
-	c->wearable = w;
-	c->kind = kind;
-	c->event_seq = event_seq;
-	c->stream_id = next_stream++;
-	if (next_stream == 0) {
-		next_stream = 1;
-	}
-	c->start_us = now;
-	c->grace_end_us = now + (kind == SN_EVT_SOS ? SN_GRACE_SOS_MS : SN_GRACE_FALL_MS) * 1000LL;
-	event(c, SN_CALL_PH_GRACE, SN_VOICE_R_NONE);
-	if (kind == SN_EVT_SOS) {
-		move_on(c, false, now); /* current location, now */
-	} else {
-		c->waiting_location = true;
-	}
+	begin_call(w, event_seq, kind, now);
 out:
 	pthread_mutex_unlock(&lock);
+}
+
+bool sn_calls_remote_call(uint8_t w, int64_t now)
+{
+	pthread_mutex_lock(&lock);
+
+	bool started = by_wearable(w) == NULL;
+
+	if (started) {
+		/* Keep the wearable's last event number, so its next real alert
+		 * still counts as new. */
+		begin_call(w, last_alert[w].known ? last_alert[w].seq : 0, SN_EVT_SOS, now);
+	}
+	pthread_mutex_unlock(&lock);
+	return started;
+}
+
+bool sn_calls_remote_end(uint8_t w, int64_t now)
+{
+	(void)now;
+	pthread_mutex_lock(&lock);
+
+	struct call *c = by_wearable(w);
+
+	if (c) {
+		close_link(c, SN_VOICE_R_ROOT_CLOSED);
+		event(c, SN_CALL_PH_ENDED, SN_VOICE_R_ROOT_CLOSED);
+		free_call(c);
+	}
+	pthread_mutex_unlock(&lock);
+	return c != NULL;
 }
 
 void sn_calls_alert_at(const struct sn_loc_alert_at *at, int64_t now)

@@ -69,6 +69,13 @@ void sn_calls_voice_up(uint8_t anchor_id, const uint8_t *payload, size_t n, int6
 void sn_calls_hello(uint8_t anchor_id, const uint8_t anchor_mac[6], const sn_hello_t *h,
 		    int64_t now_us);
 
+/* Test only (walk tests): call a wearable that raised no alert, as an SOS with
+ * its grace, and end it. The wearable must be built with CONFIG_SN_REMOTE_CALL
+ * to be connectable while idle. False if w already has a call (call) or has
+ * none (end). */
+bool sn_calls_remote_call(uint8_t wearable_id, int64_t now_us);
+bool sn_calls_remote_end(uint8_t wearable_id, int64_t now_us);
+
 /* From the Pi link. */
 void sn_calls_pi_data(const uint8_t *payload, size_t n, int64_t now_us);
 void sn_calls_pi_close(uint8_t stream_id, int64_t now_us);
