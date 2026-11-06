@@ -46,6 +46,13 @@ config SN_VOICE_TEST
         The root opens a stream to the first anchors it hears and sends probe
         frames at the call rate. Anchors must run SN_VOICE_LOOPBACK on the nRF.
 
+config SN_VOICE_TEST_OPEN_ON_HELLO
+    bool "Test: open streams as soon as an anchor is heard, without an alert"
+    depends on SN_VOICE_TEST
+    default n
+    help
+        For SN_VOICE_LOOPBACK anchors, which never relay alerts.
+
 config SN_VOICE_TEST_DOWN_BATCH
     int "Test: frames per downlink mesh packet"
     range 1 5

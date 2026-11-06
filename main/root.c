@@ -229,8 +229,10 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		memcpy(&al, p, sizeof(al));
 		printf("SN t=%.1f ALERT w=%u a=%u seq=%u kind=%s rssi=%d\n", now_s(),
 		       al.wearable_id, h.src_id, al.event_seq,
-		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS" : "?",
+		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS"
+		       : al.kind == SN_EVT_CANCEL ? "CANCEL" : "?",
 		       al.rssi);
+		sn_voice_test_alert(h.src_id, al.kind);
 		sn_loc_alert(h.src_id, from->addr, al.wearable_id, al.event_seq, al.rssi,
 			     esp_timer_get_time());
 		break;

@@ -6,6 +6,7 @@
 
 void sn_voice_test_start(void) {}
 void sn_voice_test_hello(uint8_t anchor_id, const uint8_t mac[6]) {}
+void sn_voice_test_alert(uint8_t anchor_id, uint8_t kind) {}
 void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, size_t n) {}
 
 #else
@@ -30,6 +31,7 @@ static const char *TAG = "vtest";
 #define FRAME_US        10000
 #define REPORT_MS       5000
 #define REOPEN_MS       5000
+#define ARM_MS          60000
 #define BUCKET_MS       5
 #define BUCKETS         100 /* the last one holds everything from 495 ms up */
 #define DOWN_BATCH      CONFIG_SN_VOICE_TEST_DOWN_BATCH
@@ -40,11 +42,14 @@ struct stream {
 	uint8_t anchor_id;
 	uint8_t mac[6];
 	uint8_t state;
-	int64_t last_state_us;
+	int64_t last_state_us, armed_until_us;
+	bool close_req;
 	uint16_t tx_counter;
 	bool rx_started;
+	uint32_t rx_session;
 	uint16_t rx_next;
-	uint32_t sent, rx, lost, send_err;
+	uint16_t wear_rx, wear_miss;
+	uint32_t sent, rx, audio, lost, send_err;
 	uint32_t rtt_n, rtt_sum_us, rtt_max_us;
 	uint32_t hist[BUCKETS];
 };
@@ -93,7 +98,7 @@ static void send_open(struct stream *s, int idx)
 		.sample_rate_hz = 16000,
 		.frame_us = FRAME_US,
 		.octets = SN_VOICE_FRAME_OCTETS,
-		.prebuffer = 0,
+		.prebuffer = 3, /* 30 ms: frames come in pairs every 20 ms, plus mesh jitter */
 		.dirs = SN_VOICE_DIR_DOWN | SN_VOICE_DIR_UP,
 		.up_batch = CONFIG_SN_VOICE_TEST_UP_BATCH,
 	};
@@ -148,10 +153,11 @@ static void report(struct stream *s)
 		}
 	}
 	printf("SN t=%.1f VTEST a=%u state=%u sent=%" PRIu32 " rx=%" PRIu32 " lost=%" PRIu32
-	       " send_err=%" PRIu32 " rtt avg=%.1f p99=%" PRIu32 " max=%.1f\n",
+	       " audio=%" PRIu32 " send_err=%" PRIu32 " wear_rx=%u wear_miss=%u"
+	       " rtt avg=%.1f p99=%" PRIu32 " max=%.1f\n",
 	       esp_timer_get_time() / 1e6, s->anchor_id, s->state, s->sent, s->rx, s->lost,
-	       s->send_err, s->rtt_n ? s->rtt_sum_us / 1000.0 / s->rtt_n : 0.0, p99,
-	       s->rtt_max_us / 1000.0);
+	       s->audio, s->send_err, s->wear_rx, s->wear_miss,
+	       s->rtt_n ? s->rtt_sum_us / 1000.0 / s->rtt_n : 0.0, p99, s->rtt_max_us / 1000.0);
 	s->rtt_n = s->rtt_sum_us = s->rtt_max_us = 0;
 	memset(s->hist, 0, sizeof(s->hist));
 }
@@ -171,6 +177,24 @@ static void test_task(void *arg)
 			struct stream *s = &streams[i];
 
 			if (!s->used) {
+				continue;
+			}
+			if (s->close_req) {
+				const sn_voice_close_t c = {.stream_id = i + 1,
+							    .reason = SN_VOICE_R_CANCELLED};
+
+				s->close_req = false;
+				s->open_sent = false;
+				send_to(s, SN_T_VOICE_CLOSE, &c, sizeof(c), true);
+				printf("SN t=%.1f VTEST close a=%u (cancelled)\n", now / 1e6,
+				       s->anchor_id);
+				continue;
+			}
+			if (s->state == SN_VOICE_STREAMING &&
+			    now - s->last_state_us < REOPEN_MS * 1000LL) {
+				s->armed_until_us = now + ARM_MS * 1000LL;
+			}
+			if (now >= s->armed_until_us) {
 				continue;
 			}
 			/* Silence also means a rebooted nRF that forgot the stream;
@@ -215,9 +239,31 @@ void sn_voice_test_hello(uint8_t anchor_id, const uint8_t mac[6])
 				streams[i].anchor_id = anchor_id;
 				memcpy(streams[i].mac, mac, 6);
 				streams[i].used = true;
+#if defined(CONFIG_SN_VOICE_TEST_OPEN_ON_HELLO)
+				streams[i].armed_until_us = INT64_MAX;
+#endif
 				break;
 			}
 		}
+	}
+	xSemaphoreGive(mu);
+}
+
+void sn_voice_test_alert(uint8_t anchor_id, uint8_t kind)
+{
+	xSemaphoreTake(mu, portMAX_DELAY);
+
+	struct stream *s = find(anchor_id);
+
+	if (s && (kind == SN_EVT_FALL || kind == SN_EVT_SOS)) {
+		s->armed_until_us = esp_timer_get_time() + ARM_MS * 1000LL;
+		s->open_sent = false; /* open now */
+		s->state = SN_VOICE_IDLE;
+		printf("SN t=%.1f VTEST armed a=%u by %s\n", esp_timer_get_time() / 1e6, anchor_id,
+		       kind == SN_EVT_SOS ? "SOS" : "FALL");
+	} else if (s && kind == SN_EVT_CANCEL) {
+		s->armed_until_us = 0;
+		s->close_req = true;
 	}
 	xSemaphoreGive(mu);
 }
@@ -244,9 +290,11 @@ static void on_up(struct stream *s, const uint8_t *payload, size_t n)
 
 		memcpy(&probe, f, sizeof(probe));
 		memcpy(&stamp, f + sizeof(probe), sizeof(stamp));
-		if (probe.session != SN_VOICE_SESSION_PROBE) {
-			continue;
+		/* Probe or audio, the counter sits at the same place. */
+		if (s->rx_started && probe.session != s->rx_session) {
+			s->rx_started = false; /* went live, or a new session */
 		}
+		s->rx_session = probe.session;
 		if (s->rx_started) {
 			int16_t gap = (int16_t)(probe.counter - s->rx_next);
 
@@ -257,7 +305,17 @@ static void on_up(struct stream *s, const uint8_t *payload, size_t n)
 		}
 		s->rx_started = true;
 		s->rx_next = probe.counter + 1;
+		if (probe.session != SN_VOICE_SESSION_PROBE) {
+			s->audio++;
+			continue;
+		}
 		s->rx++;
+		if (stamp == 0) {
+			/* From a wearable, not an echo: it reports what it received. */
+			s->wear_rx = probe.rx_ok;
+			s->wear_miss = probe.rx_missing;
+			continue;
+		}
 
 		uint32_t rtt = now - stamp;
 		uint32_t b = rtt / 1000 / BUCKET_MS;
@@ -283,6 +341,15 @@ void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, s
 		sn_voice_state_t st;
 
 		memcpy(&st, payload, sizeof(st));
+		static int64_t last_print;
+
+		if (esp_timer_get_time() - last_print > 5000000LL) {
+			last_print = esp_timer_get_time();
+			printf("SN t=%.1f VTEST anchor a=%u sent=%u late=%u under=%u up=%u up_miss=%u"
+			       " attempts=%u reconnects=%u\n", last_print / 1e6, anchor_id, st.sent,
+			       st.late, st.underruns, st.up_frames, st.up_missing, st.attempts,
+			       st.reconnects);
+		}
 		if (st.state != s->state) {
 			printf("SN t=%.1f VTEST state a=%u %u -> %u reason=%u\n",
 			       esp_timer_get_time() / 1e6, anchor_id, s->state, st.state, st.reason);
