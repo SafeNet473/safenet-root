@@ -19,5 +19,5 @@
 
 void sn_voice_test_start(void);
 void sn_voice_test_hello(uint8_t anchor_id, const uint8_t mac[6]);
-void sn_voice_test_alert(uint8_t anchor_id, uint8_t kind);
+void sn_voice_test_alert(uint8_t anchor_id, uint8_t wearable_id, uint8_t kind);
 void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, size_t n);

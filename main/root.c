@@ -232,7 +232,7 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS"
 		       : al.kind == SN_EVT_CANCEL ? "CANCEL" : "?",
 		       al.rssi);
-		sn_voice_test_alert(h.src_id, al.kind);
+		sn_voice_test_alert(h.src_id, al.wearable_id, al.kind);
 		sn_loc_alert(h.src_id, from->addr, al.wearable_id, al.event_seq, al.rssi,
 			     esp_timer_get_time());
 		break;

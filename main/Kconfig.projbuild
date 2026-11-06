@@ -54,6 +54,12 @@ config SN_VOICE_TEST
         The root opens a stream to the first anchors it hears and sends probe
         frames at the call rate. Anchors must run SN_VOICE_LOOPBACK on the nRF.
 
+config SN_VOICE_TEST_WEARABLE
+    int "Test: the wearable to call (64-254)"
+    depends on SN_VOICE_TEST
+    range 64 254
+    default 64
+
 config SN_VOICE_TEST_OPEN_ON_HELLO
     bool "Test: open streams as soon as an anchor is heard, without an alert"
     depends on SN_VOICE_TEST

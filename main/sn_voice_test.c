@@ -6,7 +6,7 @@
 
 void sn_voice_test_start(void) {}
 void sn_voice_test_hello(uint8_t anchor_id, const uint8_t mac[6]) {}
-void sn_voice_test_alert(uint8_t anchor_id, uint8_t kind) {}
+void sn_voice_test_alert(uint8_t anchor_id, uint8_t wearable_id, uint8_t kind) {}
 void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, size_t n) {}
 
 #else
@@ -28,7 +28,7 @@ void sn_voice_test_rx(uint8_t anchor_id, uint8_t type, const uint8_t *payload, s
 static const char *TAG = "vtest";
 
 #define SN_VOICE_TEST_STREAMS 2
-#define TEST_WEARABLE   SN_ID_WEAR_MIN
+#define TEST_WEARABLE   CONFIG_SN_VOICE_TEST_WEARABLE
 #define FRAME_US        10000
 #define REPORT_MS       5000
 #define REOPEN_MS       5000
@@ -319,8 +319,11 @@ void sn_voice_test_hello(uint8_t anchor_id, const uint8_t mac[6])
 	xSemaphoreGive(mu);
 }
 
-void sn_voice_test_alert(uint8_t anchor_id, uint8_t kind)
+void sn_voice_test_alert(uint8_t anchor_id, uint8_t wearable_id, uint8_t kind)
 {
+	if (wearable_id != TEST_WEARABLE) {
+		return; /* someone else's board */
+	}
 	xSemaphoreTake(mu, portMAX_DELAY);
 
 	struct stream *s = find(anchor_id);
