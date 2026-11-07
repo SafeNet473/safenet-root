@@ -25,13 +25,16 @@
  * Anchors on the scan-only firmware send SIGHTINGs instead of ATTACH/DETACH;
  * sn_locate turns them into a location (the ATTACH table above stays for
  * anchors still on the connect firmware):
- *   SN t=<s> SIGHT  w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq>
+ *   SN t=<s> SIGHT  w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq> [worn=0|1]
+ *            (worn= only for a wearable with a touch sensor, via an anchor
+ *            that sends the 7-byte sighting)
  *   SN t=<s> LOC    FOUND|MOVED|LOST w=<id> a=<anchor> from=<prev> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> WHERE  w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,...
  *   SN t=<s> ALERTAT w=<id> seq=<event_seq> a=<anchor> rssi=<dBm> windows=<n> mac=<anchor ESP>
  *            (once per event, about 5 s after its first ALERT: where it happened)
  */
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include <inttypes.h>
 #include "freertos/FreeRTOS.h"
@@ -210,15 +213,20 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		break;
 	}
 	case SN_T_SIGHTING: {
-		sn_sighting_t s;
+		sn_sighting_t s = {0};
 
-		if (h.len != sizeof(s)) {
+		/* 6 bytes: anchor firmware from before the flags byte (no worn info). */
+		if (h.len != sizeof(s) && h.len != offsetof(sn_sighting_t, flags)) {
 			n_bad++;
 			return;
 		}
-		memcpy(&s, p, sizeof(s));
-		printf("SN t=%.1f SIGHT w=%u a=%u avg=%d max=%d n=%u seq=%u\n", now_s(),
+		memcpy(&s, p, h.len);
+		printf("SN t=%.1f SIGHT w=%u a=%u avg=%d max=%d n=%u seq=%u", now_s(),
 		       s.wearable_id, h.src_id, s.rssi_avg, s.rssi_max, s.n_heard, s.event_seq);
+		if (s.flags & SN_WEAR_F_TOUCH) {
+			printf(" worn=%d", !!(s.flags & SN_WEAR_F_WORN));
+		}
+		printf("\n");
 		sn_loc_sighting(h.src_id, from->addr, &s, esp_timer_get_time());
 		break;
 	}
@@ -230,6 +238,9 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 			return;
 		}
 		memcpy(&al, p, sizeof(al));
+		/* Anchors from before 2026-11-05 pass the wearable's status bits
+		 * along with the kind. */
+		al.kind &= SN_EVT_KIND_MASK;
 		printf("SN t=%.1f ALERT w=%u a=%u seq=%u kind=%s rssi=%d\n", now_s(),
 		       al.wearable_id, h.src_id, al.event_seq,
 		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS"
