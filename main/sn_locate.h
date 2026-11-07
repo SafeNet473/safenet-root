@@ -28,7 +28,9 @@
  *
  * The location does not move a call: sn_calls.h pins each call to its anchor
  * until that link fails, and uses sn_loc_seen() to choose the next anchor. The
- * wearable stops beaconing during a call, so a LOST or MOVED then means nothing.
+ * wearable stops beaconing during a call, so sn_calls reports the live link
+ * instead (sn_loc_link): the call's anchor stays the location, at the RSSI last
+ * heard there, and the other anchors' sightings expire.
  *
  * Plain C, no ESP-IDF calls: the caller passes the time, so the rule can be
  * unit-tested on the PC with made-up sightings. Internally locked; safe from
@@ -109,6 +111,12 @@ void sn_loc_alert(uint8_t anchor_id, const uint8_t anchor_mac[6], uint8_t wearab
 /* Call every ~500 ms: expires sightings and completes holds even when no new
  * sighting arrives (LOST is only ever decided here). Also settles alerts. */
 void sn_loc_tick(int64_t now_us);
+
+/* The anchor holds a streaming voice link to the wearable (each VOICE_STATE
+ * report while STREAMING): counts as a usable sighting there, at the RSSI last
+ * heard from that anchor (or the wearable's current one). No alert tallying. */
+void sn_loc_link(uint8_t wearable_id, uint8_t anchor_id, const uint8_t anchor_mac[6],
+		 int64_t now_us);
 
 /* Returns false if the wearable has never been seen. */
 bool sn_loc_get(uint8_t wearable_id, struct sn_loc *out);

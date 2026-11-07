@@ -364,5 +364,30 @@ int main(void)
 	assert(rec.last_event.reason == SN_VOICE_R_LINK_LOST);
 	assert(sn_calls_status(cs, 2) == 0);
 	puts("ok: a live call that recovers from a drop keeps going");
+
+	/* 10. The wearable stops beaconing in a call: its streaming link keeps it
+	 * located at the call's anchor instead of LOST (dashboard, 2026-11-07). */
+	reset();
+	for (int i = 0; i < 3; i++) {
+		sight(93, 3, -47);
+		now += 1000000;
+	}
+	sn_loc_tick(now);
+	struct sn_loc loc10;
+
+	assert(sn_loc_get(93, &loc10) && loc10.anchor_id == 3);
+	assert(sn_calls_remote_call(93, now));
+	uint8_t st10 = rec.stream;
+
+	state(3, st10, SN_VOICE_STREAMING, 0);
+	run(SN_GRACE_SOS_MS + 10000, 3, st10, 0, 0); /* no sightings for 13 s */
+	sn_loc_tick(now);
+	assert(sn_loc_get(93, &loc10) && loc10.anchor_id == 3 && loc10.rssi_avg == -47);
+	/* The link gone and no beacons yet: LOST after the usual expiry. */
+	assert(sn_calls_remote_end(93, now));
+	now += (SN_LOC_EXPIRE_MS + 100) * 1000LL;
+	sn_loc_tick(now);
+	assert(sn_loc_get(93, &loc10) && loc10.anchor_id == 0);
+	puts("ok: a wearable in a call stays located at the call's anchor");
 	return 0;
 }

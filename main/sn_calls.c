@@ -414,6 +414,10 @@ void sn_calls_voice_state(uint8_t a, const uint8_t mac[6], const sn_voice_state_
 		memcpy(anchors[a].mac, mac, 6);
 	}
 	c->last_state_us = now;
+	if (s->state == SN_VOICE_STREAMING) {
+		/* The wearable stops beaconing in a call: the link is where it is. */
+		sn_loc_link(c->wearable, a, mac, now);
+	}
 	if (s->state == SN_VOICE_STREAMING && c->vstate != SN_VOICE_STREAMING) {
 		if (!c->streaming_us) {
 			c->streaming_us = now;

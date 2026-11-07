@@ -318,6 +318,45 @@ void sn_loc_alert(uint8_t anchor_id, const uint8_t anchor_mac[6], uint8_t wearab
 	}
 }
 
+void sn_loc_link(uint8_t wearable_id, uint8_t anchor_id, const uint8_t anchor_mac[6],
+		 int64_t now_us)
+{
+	if (wearable_id < SN_ID_WEAR_MIN || wearable_id > SN_ID_WEAR_MAX) {
+		return;
+	}
+	pthread_mutex_lock(&lock);
+
+	struct wear *w = wear_get(wearable_id, 0);
+
+	if (!w) {
+		pthread_mutex_unlock(&lock);
+		return;
+	}
+
+	struct seen *e = find(w, anchor_id);
+	int8_t rssi = e ? e->rssi_avg : w->loc.anchor_id ? w->loc.rssi_avg : -100;
+
+	if (!e) {
+		e = slot_for(w, now_us);
+		*e = (struct seen){ .valid = true, .anchor_id = anchor_id, .rssi_max = rssi };
+	}
+	e->rssi_avg = rssi;
+	if (e->n_heard < SN_LOC_MIN_HEARD) {
+		e->n_heard = SN_LOC_MIN_HEARD;
+	}
+	e->t_us = now_us;
+	memcpy(e->mac, anchor_mac, 6);
+	w->loc.last_us = now_us;
+	if (anchor_id == w->loc.anchor_id) {
+		memcpy(w->loc.anchor_mac, anchor_mac, 6);
+	}
+
+	struct decision d = decide(w, now_us, false);
+
+	pthread_mutex_unlock(&lock);
+	report(&d);
+}
+
 void sn_loc_tick(int64_t now_us)
 {
 	for (int id = SN_ID_WEAR_MIN; id <= SN_ID_WEAR_MAX; id++) {
