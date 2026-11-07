@@ -419,6 +419,8 @@ void sn_calls_voice_state(uint8_t a, const uint8_t mac[6], const sn_voice_state_
 			c->streaming_us = now;
 			c->next_down_us = now;
 		}
+		/* Streaming again: the give-up clock is for an unbroken outage. */
+		c->giveup_us = 0;
 		if (c->live && c->repairing) {
 			c->repairing = false;
 			event(c, SN_CALL_PH_LIVE, SN_VOICE_R_NONE);

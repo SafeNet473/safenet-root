@@ -330,5 +330,39 @@ int main(void)
 	sn_calls_alert(91, 5, SN_EVT_SOS, now);
 	assert(had_phase(SN_CALL_PH_GRACE));
 	puts("ok: remote call starts, goes live, ends, and leaves alerts working");
+
+	/* 9. A live link that drops and comes back keeps the call: the give-up
+	 * clock restarts with each outage instead of running from the first one
+	 * (walk 2026-11-07: a call ended 60 s after a 11 s drop, while streaming). */
+	reset();
+	for (int i = 0; i < 3; i++) {
+		sight(92, 3, -50);
+		now += 1000000;
+	}
+	assert(sn_calls_remote_call(92, now));
+	uint8_t st9 = rec.stream;
+
+	state(3, st9, SN_VOICE_STREAMING, 0);
+	run(SN_GRACE_SOS_MS + 100, 3, st9, 0, 0);
+	assert(had_phase(SN_CALL_PH_LIVE));
+	state(3, st9, SN_VOICE_CLOSED, SN_VOICE_R_LINK_LOST);
+	assert(rec.last_event.phase == SN_CALL_PH_REPAIRING);
+	run(2000, 0, st9, 0, 0);
+	uint8_t a9 = rec.open_anchor;
+
+	state(a9, st9, SN_VOICE_STREAMING, 0);
+	assert(rec.last_event.phase == SN_CALL_PH_LIVE);
+	run(70000, a9, st9, 0, 0);
+	assert(sn_calls_status(cs, 2) == 1 && cs[0].live);
+	assert(rec.last_event.phase == SN_CALL_PH_LIVE);
+	/* A lasting outage still ends it, 60 s after it began. */
+	state(a9, st9, SN_VOICE_CLOSED, SN_VOICE_R_LINK_LOST);
+	run(59000, 0, st9, 0, 0);
+	assert(sn_calls_status(cs, 2) == 1);
+	run(2000, 0, st9, 0, 0);
+	assert(rec.last_event.phase == SN_CALL_PH_ENDED);
+	assert(rec.last_event.reason == SN_VOICE_R_LINK_LOST);
+	assert(sn_calls_status(cs, 2) == 0);
+	puts("ok: a live call that recovers from a drop keeps going");
 	return 0;
 }
