@@ -165,13 +165,30 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 	if (h.type == SN_T_HELLO) {
 		/* Keepalive + health; its seq is the ESP's, not the nRF's: no dedup. */
 		n_hello++;
-		if (h.len == sizeof(sn_hello_t)) {
-			sn_hello_t k;
+		if (h.len == sizeof(sn_hello_t) || h.len == SN_HELLO_V1_SIZE) {
+			sn_hello_t k = {0};
+			char parent[24] = "?";
+			static const uint8_t none[6];
 
-			memcpy(&k, b + sizeof(h), sizeof(k));
+			memcpy(&k, b + sizeof(h), h.len);
+			if (memcmp(k.parent, none, 6) != 0) {
+				uint8_t ap[6];
+
+				/* The parent is named by its softAP BSSID; ESP-IDF derives
+				 * that as the STA MAC with the last byte + 1, so - 1 gives
+				 * the MAC its own HELLOs carry. */
+				esp_read_mac(ap, ESP_MAC_WIFI_SOFTAP);
+				if (memcmp(k.parent, ap, 6) == 0) {
+					strcpy(parent, "root");
+				} else {
+					k.parent[5]--;
+					snprintf(parent, sizeof(parent), MACSTR, MAC2STR(k.parent));
+					k.parent[5]++;
+				}
+			}
 			printf("SN t=%.1f HELLO mac=" MACSTR " a=%u layer=%u rssi=%d q=%u up=%" PRIu32
-			       " uok=%u ubad=%u\n", now_s(), MAC2STR(from->addr), h.src_id, k.layer,
-			       k.parent_rssi, k.queued, k.uptime_s, k.uart_ok, k.uart_bad);
+			       " uok=%u ubad=%u parent=%s\n", now_s(), MAC2STR(from->addr), h.src_id,
+			       k.layer, k.parent_rssi, k.queued, k.uptime_s, k.uart_ok, k.uart_bad, parent);
 			sn_voice_test_hello(h.src_id, from->addr);
 			sn_calls_root_hello(h.src_id, from->addr, &k);
 		}
