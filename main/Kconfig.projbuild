@@ -27,6 +27,61 @@ config SN_MESH_AP_CONNECTIONS
     range 1 10
     default 6
 
+config SN_MESH_HT20
+    bool "Mesh Wi-Fi at 20 MHz (HT20) instead of the IDF's 40 MHz"
+    default y
+    help
+        Until 2026-11-10 the mesh ran HT40 above channel 6 (2427-2467 MHz;
+        joins logged "bgn, 40U"), while the anchors' BLE voice link only
+        leaves out the BLE channels within 12 MHz of a 20 MHz channel 6
+        (anchor_nrf CONFIG_SN_WIFI_CHANNEL). At 20 MHz the mesh stays inside
+        that gap.
+
+config SN_MESH_SWITCH_PARENT
+    bool "Tune parent selection and switching (esp_mesh_set_switch_parent_paras)"
+    default y
+    help
+        Library defaults (read on the root, IDF 6.1, 2026-11-10): duration
+        60000 ms, cnx -120, select -78, switch -78, backoff -78. cnx -120
+        turns the weak-parent check off, so an anchor kept whatever parent it
+        first found above select: on 2026-11-10 four anchors formed a chain
+        root -> 1 -> 2 -> 4 -> 3, every link joined at -77 or -78, and anchor
+        4 then sat at -79 to -82. These values turn the check on: a parent
+        that stays weak is left for a better one. The boot log prints the
+        library defaults next to these.
+
+config SN_MESH_CNX_RSSI
+    int "Parent RSSI below which the link counts as weak (dBm)"
+    depends on SN_MESH_SWITCH_PARENT
+    range -120 -40
+    default -80
+
+config SN_MESH_WEAK_MS
+    int "How long the parent must stay weak before looking for another (ms)"
+    depends on SN_MESH_SWITCH_PARENT
+    range 1000 600000
+    default 20000
+    help
+        Long enough to ride out people walking past; a switch costs about a
+        second of mesh traffic, so a call in progress hears a short gap.
+
+config SN_MESH_SELECT_RSSI
+    int "Least RSSI to pick a parent, or to move up to a shallower one (dBm)"
+    depends on SN_MESH_SWITCH_PARENT
+    range -120 -40
+    default -78
+    help
+        The library default. It is also the join threshold (every anchor
+        joined at -77/-78), so raising it can leave a far anchor whose best
+        link is a few dB weaker with no parent at all. Not below
+        SN_MESH_SWITCH_RSSI.
+
+config SN_MESH_SWITCH_RSSI
+    int "Least RSSI for the new parent when leaving a weak one (dBm)"
+    depends on SN_MESH_SWITCH_PARENT
+    range -120 -40
+    default -78
+
 config ANCHOR_UART_BAUD
     int "UART baud rate to the nRF"
     default 1000000
