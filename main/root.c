@@ -26,8 +26,10 @@
  * sn_locate turns them into a location (the ATTACH table above stays for
  * anchors still on the connect firmware):
  *   SN t=<s> SIGHT  w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq> [worn=0|1]
+ *            [batt=<%> vbat=<mV> chg=discharging|charging|full|fault|unknown]
  *            (worn= only for a wearable with a touch sensor, via an anchor
- *            that sends the 7-byte sighting)
+ *            that sends the 7-byte sighting; batt= only for a wearable with
+ *            a battery monitor, via an anchor that sends the 10-byte one)
  *   SN t=<s> LOC    FOUND|MOVED|LOST w=<id> a=<anchor> from=<prev> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> WHERE  w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,...
  *   SN t=<s> ALERTAT w=<id> seq=<event_seq> a=<anchor> rssi=<dBm> windows=<n> mac=<anchor ESP>
@@ -232,16 +234,26 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 	case SN_T_SIGHTING: {
 		sn_sighting_t s = {0};
 
-		/* 6 bytes: anchor firmware from before the flags byte (no worn info). */
-		if (h.len != sizeof(s) && h.len != offsetof(sn_sighting_t, flags)) {
+		/* 6 bytes: anchor firmware from before the flags byte (no worn info);
+		 * 7: from before the battery bytes. Longer: a newer anchor; read the
+		 * fields this root knows. */
+		if (h.len < SN_SIGHTING_LEN_V1) {
 			n_bad++;
 			return;
 		}
-		memcpy(&s, p, h.len);
+		s.batt_pct = SN_BATT_PCT_UNKNOWN;
+		memcpy(&s, p, h.len < sizeof(s) ? h.len : sizeof(s));
 		printf("SN t=%.1f SIGHT w=%u a=%u avg=%d max=%d n=%u seq=%u", now_s(),
 		       s.wearable_id, h.src_id, s.rssi_avg, s.rssi_max, s.n_heard, s.event_seq);
 		if (s.flags & SN_WEAR_F_TOUCH) {
 			printf(" worn=%d", !!(s.flags & SN_WEAR_F_WORN));
+		}
+		if (s.batt_pct != SN_BATT_PCT_UNKNOWN) {
+			static const char *const chg[] = {"unknown", "discharging", "charging",
+							  "full", "fault"};
+
+			printf(" batt=%u vbat=%u chg=%s", s.batt_pct, s.batt_vbat20 * 20u,
+			       s.batt_state < sizeof(chg) / sizeof(chg[0]) ? chg[s.batt_state] : "unknown");
 		}
 		printf("\n");
 		sn_loc_sighting(h.src_id, from->addr, &s, esp_timer_get_time());
