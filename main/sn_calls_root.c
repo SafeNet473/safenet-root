@@ -209,6 +209,13 @@ static void console_line(const char *line)
 	}
 }
 
+#if CONFIG_SN_PI_LINK_CONSOLE
+/* The Pi link owns UART0 and hands us its text lines. */
+static void console_start(void)
+{
+	sn_pi_link_set_line_cb(console_line);
+}
+#else
 /* Reads the console UART's RX. Output keeps going through the console as before. */
 static void console_task(void *arg)
 {
@@ -242,6 +249,7 @@ static void console_start(void)
 	}
 	xTaskCreate(console_task, "calls_console", 3072, NULL, 3, NULL);
 }
+#endif
 #else
 static void console_start(void) {}
 #endif
@@ -250,10 +258,10 @@ void sn_calls_root_start(void)
 {
 	rel_q = xQueueCreate(8, sizeof(struct rel_item));
 	sn_calls_init(&ops);
+	console_start(); /* before the link: in console mode it sets the line callback */
 	sn_pi_link_start(from_pi);
 	xTaskCreate(rel_task, "calls_rel", 4096, NULL, 6, NULL);
 	xTaskCreate(tick_task, "calls_tick", 4096, NULL, 7, NULL);
-	console_start();
 	ESP_LOGI(TAG, "call manager ready: %d calls at most", SN_CALLS_MAX);
 }
 

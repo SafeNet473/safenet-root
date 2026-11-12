@@ -94,6 +94,24 @@ config ANCHOR_UART_RX_GPIO
     int "UART2 RX GPIO (from nRF P0.06)"
     default 16
 
+config SN_PI_LINK_CONSOLE
+    bool "Root: Pi link shares the console USB (UART0)"
+    default y
+    help
+        Voice frames go over the root's USB console (CP2102) together with
+        the text log, so the Pi needs no second USB-UART. Frames are sent as
+        0x00 <cobs> 0x00; text never holds a 0x00. Off: frames on UART1 at
+        SN_PI_UART_BAUD (the FTDI wiring).
+
+config SN_PI_CONSOLE_BAUD
+    int "Root: console UART0 baud once the root is running"
+    depends on SN_PI_LINK_CONSOLE
+    default 921600
+    help
+        The root switches UART0 to this rate at start. The ROM and boot
+        log before that stay at CONFIG_ESP_CONSOLE_UART_BAUDRATE (115200).
+        Anchors don't change rate.
+
 config SN_PI_UART_TX_GPIO
     int "Root: UART1 TX GPIO, to the Pi's RXD"
     default 25
