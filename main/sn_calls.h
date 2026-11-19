@@ -5,18 +5,19 @@
  *
  * FALL   first ALERT starts the grace timer (SN_GRACE_FALL_MS) and takes a slot.
  *        When sn_locate settles (ALERTAT), probe the settled anchor.
- * SOS    start at once on the current location (sn_loc_get), SN_GRACE_SOS_MS.
+ * SOS    start at once on the strongest usable sighting (sn_loc_seen), SN_GRACE_SOS_MS.
  * CANCEL close any open link with SN_VOICE_R_CANCELLED and release the slot.
  *
  * Probing: VOICE_OPEN, then probe frames both ways through the mesh, so the
  * measurement includes the Wi-Fi traffic a real call makes. After SN_PROBE_MS:
  *   up loss     gaps in probe counters arriving at the root (CIS, UART and mesh)
- *   down loss   rx_ok / rx_missing reported inside the wearable's probes
+ *   down loss   rx_ok / rx_missing come back in the wearable's probes and are
+ *               shown in CALLSTAT (wear_rx, wear_miss), but do not decide pass or fail
  *   no STREAMING within SN_PROBE_JOIN_MS counts as failed
  * Pass: keep this anchor until the grace ends. Fail: close with
  * SN_VOICE_R_MOVING and try the next anchor from sn_loc_seen(), strongest first,
- * skipping busy anchors and those with a poor mesh link (sn_calls_hello). Near
- * the end of the grace, settle on the best anchor measured so far.
+ * skipping busy anchors and those with a poor mesh link (sn_calls_hello). If
+ * every anchor fails its probe, move_on() settles on the least bad one.
  *
  * Live: when the grace timer ends, report SN_CALL_PH_LIVE. Frames with an audio
  * session go to the Pi and the Pi's frames go down. The anchor is now pinned:
@@ -24,9 +25,9 @@
  * (REPAIRING) and wait; it retries by itself. After CLOSED / LINK_LOST, open the
  * next anchor. Only the Pi ends a live call.
  *
- * Limits: SN_CALLS_MAX links, one per anchor. A live call or SOS takes the slot
- * or anchor of a probing fall if it has to, since most falls that probe will
- * be cancelled. With no slot or no anchor: SN_CALL_PH_NO_CALL. The alert stands. */
+ * Limits: SN_CALLS_MAX links, one per anchor. With no free slot the alert gets
+ * SN_CALL_PH_NO_CALL and stands; a new call does not take a probing call's slot.
+ * With no usable anchor the call waits and tries the list again after RETRY_US. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

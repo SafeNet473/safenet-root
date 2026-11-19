@@ -129,5 +129,6 @@ size_t sn_loc_seen(uint8_t wearable_id, int64_t now_us, struct sn_loc_seen *out,
  * DETACH, MOVE, STALE and TABLE):
  *   SN t=<s> SIGHT w=<id> a=<anchor> avg=<dBm> max=<dBm> n=<heard> seq=<event_seq>
  *   SN t=<s> LOC   FOUND|MOVED|LOST w=<id> a=<anchor> from=<prev> rssi=<dBm> mac=<anchor ESP>
- *   SN t=<s> TABLE w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,<a>:<avg>,...
+ *   SN t=<s> WHERE w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>[x],<a>:<avg>[x],...
+ *                (x marks a sighting too old to use)
  */

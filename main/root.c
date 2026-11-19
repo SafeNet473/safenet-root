@@ -15,12 +15,13 @@
  *   SN t=<s> ATTACH w=<id> a=<anchor> cnt=<n> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> MOVE   w=<id> a=<old>-><new> cnt=<n> rssi=<dBm> mac=<anchor ESP>
  *   SN t=<s> DETACH w=<id> a=<anchor> cnt=<n>
- *   SN t=<s> ALERT  w=<id> a=<anchor> seq=<event_seq> kind=FALL|SOS|? rssi=<dBm>
+ *   SN t=<s> ALERT  w=<id> a=<anchor> seq=<event_seq> kind=FALL|SOS|CANCEL|? rssi=<dBm>
  *            (one per relaying anchor; the viewer de-duplicates on w + seq)
  *   SN t=<s> STALE  <type> w=<id> a=<anchor> cnt=<n> have a=<anchor> cnt=<n>
  *   SN t=<s> DUP    src=<id> seq=<n>
  *   SN t=<s> TABLE  w=<id> a=<anchor> state=attached|detached age=<s>
  *   SN t=<s> HELLO  mac=<anchor ESP> a=<id> layer=<n> rssi=<dBm> q=<n> up=<s> uok= ubad=
+ *                   parent=<root|parent's MAC>
  *
  * Anchors on the scan-only firmware send SIGHTINGs instead of ATTACH/DETACH;
  * sn_locate turns them into a location (the ATTACH table above stays for

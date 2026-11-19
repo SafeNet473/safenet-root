@@ -2,7 +2,8 @@
  *   SN t=<s> CALL <GRACE|LIVE|REPAIRING|ENDED|CANCELLED|NO_CALL> w=<id> a=<anchor>
  *              stream=<id> kind=<FALL|SOS> reason=<n>
  *   SN t=<s> CALLSTAT stream=<id> w=<id> a=<anchor> live=<0|1> vstate=<n>
- *              probe_rx=<n> probe_lost=<n> audio=<n> pi_rx=<n> pi_gaps=<n> tried=<n>
+ *              probe_rx=<n> probe_lost=<n> audio=<n> pi_rx=<n> pi_gaps=<n>
+ *              wear_rx=<n> wear_miss=<n> tried=<n>
  *   SN t=<s> REMOTE <call|end> w=<id> <ok|busy|none>
  *
  * Console input (test only, for walk tests): "call <id>" calls a wearable that
