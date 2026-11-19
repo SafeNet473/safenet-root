@@ -248,6 +248,29 @@ int main(void)
 	assert(rec.opens == 1 && rec.open_anchor == 2);
 	puts("ok: fall waits for sn_locate");
 
+	/* 4b. IDs outside the legal ranges (anchors 1-63, wearables 64-254) never
+	 * index a table (review F-24). Build with -fsanitize=address to see the
+	 * out-of-bounds reads that wears[255] and anchors[200] used to cause. */
+	reset();
+	{
+		struct sn_loc l;
+		struct sn_loc_seen ss[SN_LOC_MAX_ANCHORS];
+
+		assert(!sn_loc_get(255, &l) && !sn_loc_get(10, &l));
+		assert(sn_loc_seen(255, now, ss, SN_LOC_MAX_ANCHORS) == 0);
+		assert(!sn_calls_remote_call(255, now) && !sn_calls_remote_call(10, now));
+		assert(rec.opens == 0);
+	}
+	sight(96, 2, -50);
+	now += 1000000;
+	sight(96, 2, -50);
+	sn_calls_alert(96, 1, SN_EVT_FALL, now);
+	struct sn_loc_alert_at badat = {.wearable_id = 96, .event_seq = 1, .anchor_id = 200};
+
+	sn_calls_alert_at(&badat, now);
+	assert(rec.opens == 0 || rec.open_anchor != 200);
+	puts("ok: out-of-range ids are refused");
+
 	/* 5. During a fall's grace, an anchor that never connects is left after
 	 * SN_PROBE_JOIN_MS. */
 	reset();

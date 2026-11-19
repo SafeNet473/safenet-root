@@ -85,6 +85,15 @@ static double now_s(void)
 	return esp_timer_get_time() / 1e6;
 }
 
+/* A SIGHTING or ALERT names its relaying anchor (the frame's src_id) and the
+ * wearable. Both index tables sized for the legal ranges, so a frame with
+ * anything else is dropped before it is printed or used. */
+static bool ids_ok(uint8_t anchor, uint8_t wearable)
+{
+	return anchor >= SN_ID_ANCHOR_MIN && anchor <= SN_ID_ANCHOR_MAX &&
+	       wearable >= SN_ID_WEAR_MIN && wearable <= SN_ID_WEAR_MAX;
+}
+
 static bool is_dup(uint8_t src, uint16_t seq)
 {
 	uint32_t now = (uint32_t)(esp_timer_get_time() / 1000) | 1; /* never 0 */
@@ -243,6 +252,10 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		}
 		s.batt_pct = SN_BATT_PCT_UNKNOWN;
 		memcpy(&s, p, h.len < sizeof(s) ? h.len : sizeof(s));
+		if (!ids_ok(h.src_id, s.wearable_id)) {
+			n_bad++;
+			return;
+		}
 		printf("SN t=%.1f SIGHT w=%u a=%u avg=%d max=%d n=%u seq=%u", now_s(),
 		       s.wearable_id, h.src_id, s.rssi_avg, s.rssi_max, s.n_heard, s.event_seq);
 		if (s.flags & SN_WEAR_F_TOUCH) {
@@ -267,6 +280,10 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 			return;
 		}
 		memcpy(&al, p, sizeof(al));
+		if (!ids_ok(h.src_id, al.wearable_id)) {
+			n_bad++;
+			return;
+		}
 		/* Anchors from before 2026-11-05 pass the wearable's status bits
 		 * along with the kind. */
 		al.kind &= SN_EVT_KIND_MASK;

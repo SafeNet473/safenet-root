@@ -199,7 +199,7 @@ static void console_line(const char *line)
 	if (sn_prov_esp_line(line)) {
 		return; /* "SN ..." provisioning command from the totem */
 	}
-	if (sscanf(line, "%7s %u", cmd, &w) != 2 || w > 255) {
+	if (sscanf(line, "%7s %u", cmd, &w) != 2 || w < SN_ID_WEAR_MIN || w > SN_ID_WEAR_MAX) {
 		return;
 	}
 	int64_t now = esp_timer_get_time();

@@ -99,6 +99,10 @@ static bool anchor_busy(uint8_t a, const struct call *except)
 
 static bool anchor_healthy(uint8_t a, int64_t now)
 {
+	if (a < SN_ID_ANCHOR_MIN || a > SN_ID_ANCHOR_MAX) {
+		return false; /* anchors[] has N_ANCHORS entries; a comes from a frame's src_id */
+	}
+
 	const struct anchor_info *ai = &anchors[a];
 
 	return ai->known && now - ai->hello_us <= SN_CALLS_HELLO_MAX_MS * 1000LL &&
@@ -340,6 +344,9 @@ out:
 
 bool sn_calls_remote_call(uint8_t w, int64_t now)
 {
+	if (w < SN_ID_WEAR_MIN || w > SN_ID_WEAR_MAX) {
+		return false;
+	}
 	pthread_mutex_lock(&lock);
 
 	bool started = by_wearable(w) == NULL;

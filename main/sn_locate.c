@@ -383,6 +383,9 @@ void sn_loc_tick(int64_t now_us)
 
 bool sn_loc_get(uint8_t wearable_id, struct sn_loc *out)
 {
+	if (wearable_id < SN_ID_WEAR_MIN || wearable_id > SN_ID_WEAR_MAX) {
+		return false;
+	}
 	pthread_mutex_lock(&lock);
 
 	bool ok = wears[wearable_id] != NULL;
@@ -403,6 +406,9 @@ size_t sn_loc_seen(uint8_t wearable_id, int64_t now_us, struct sn_loc_seen *out,
 {
 	size_t n = 0;
 
+	if (wearable_id < SN_ID_WEAR_MIN || wearable_id > SN_ID_WEAR_MAX) {
+		return 0;
+	}
 	pthread_mutex_lock(&lock);
 
 	struct wear *w = wears[wearable_id];
