@@ -7,6 +7,7 @@
  *
  * Console input (test only, for walk tests): "call <id>" calls a wearable that
  * raised no alert, "end <id>" ends its call. The dashboard sends them. */
+#include "sn_prov_esp.h"
 #include "sdkconfig.h"
 #include "sn_calls_root.h"
 
@@ -195,6 +196,9 @@ static void console_line(const char *line)
 	char cmd[8];
 	unsigned w;
 
+	if (sn_prov_esp_line(line)) {
+		return; /* "SN ..." provisioning command from the totem */
+	}
 	if (sscanf(line, "%7s %u", cmd, &w) != 2 || w > 255) {
 		return;
 	}
