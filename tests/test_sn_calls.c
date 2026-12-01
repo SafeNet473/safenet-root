@@ -1,7 +1,5 @@
 /* PC test for the root's call manager with simulated anchors. No hardware.
- *   gcc -std=c11 -Wall -Wextra -I. -Isafenet_esp/main tools/test_sn_calls.c \
- *       safenet_esp/main/sn_calls.c safenet_esp/main/sn_locate.c -lpthread \
- *       -o /tmp/test_sn_calls && /tmp/test_sn_calls */
+ *   tests/run.sh */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

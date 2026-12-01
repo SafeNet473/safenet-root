@@ -390,3 +390,11 @@ void root_start(void)
 	xTaskCreate(table_task, "table", 3072, NULL, 2, NULL);
 	xTaskCreate(loc_task, "loc", 3072, NULL, 4, NULL);
 }
+
+/* This image is the root (sn_esp.h): the core calls this once the mesh is up. */
+const bool sn_image_is_root = true;
+
+void sn_image_start(void)
+{
+	root_start();
+}

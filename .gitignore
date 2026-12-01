@@ -1,17 +1,8 @@
 build/
 build_*/
+build-*/
 managed_components/
 sdkconfig
 sdkconfig.old
-*.pyc
-
-# clangd: merged compile DB (regenerate with tools/compdb.py)
 compile_commands.json
 .cache/
-
-# Dashboard room/wearable names, written on the Pi
-safenet_names.json
-__pycache__/
-
-# Standard images for the totem (tools/provision): built, not committed.
-tools/provision/firmware/
