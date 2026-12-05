@@ -28,6 +28,9 @@ void sn_calls_root_rx(uint8_t a, const uint8_t mac[6], uint8_t type, const uint8
 #include "freertos/task.h"
 #include "esp_mac.h"
 #include "esp_mesh.h"
+#ifdef CONFIG_SN_REMINDERS
+#include "sn_remind.h" /* sn_remind_send(wearable_id, reminder_id) */
+#endif
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "driver/uart.h"
@@ -199,6 +202,11 @@ static void console_line(const char *line)
 	if (sn_prov_esp_line(line)) {
 		return; /* "SN ..." provisioning command from the totem */
 	}
+#ifdef CONFIG_SN_REMINDERS
+	if (sn_remind_root_line(line)) {
+		return; /* "remind <wid> <id>" (sn_remind.h) */
+	}
+#endif
 	if (sscanf(line, "%7s %u", cmd, &w) != 2 || w > 255) {
 		return;
 	}
