@@ -84,4 +84,13 @@ config SN_VOICE_TEST_UP_BATCH
     range 1 5
     default 2
 
+config SN_REMINDERS
+    bool "Root: reminders to wearables (sn_remind)"
+    default y
+    help
+        Console "remind <wid> <id>" (the dashboard's reminder buttons) and
+        the call manager's NO_VOICE: SN_T_CMD to every anchor, which
+        advertises it until the wearable acks. Prints REMIND, REMINDACK and
+        REMINDFAIL lines. The console needs SN_CALLS (it reads the lines).
+
 endmenu
