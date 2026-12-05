@@ -166,7 +166,7 @@ int main(void)
 	assert(rec.closes == 1 && rec.close_anchor == 3 && rec.close_reason == SN_VOICE_R_MOVING);
 	assert(rec.opens == 2 && rec.open_anchor == 2);
 	state(2, st, SN_VOICE_STREAMING, 0);
-	run(1500, 2, st, 0, 0);
+	run(SN_GRACE_SOS_MS - 2100 + 100, 2, st, 0, 0);
 	assert(had_phase(SN_CALL_PH_LIVE) && rec.last_event.anchor_id == 2);
 	assert(rec.downs > 0 && rec.down_first_session == 0); /* probes until the Pi talks */
 
@@ -275,10 +275,21 @@ int main(void)
 	sn_calls_alert(95, 1, SN_EVT_SOS, now);
 	uint8_t st6 = rec.stream;
 
-	run(SN_GRACE_SOS_MS + 100, 0, 0, 0, 0);
-	assert(had_phase(SN_CALL_PH_LIVE));
-	state(3, st6, SN_VOICE_CLOSED, SN_VOICE_R_CONN_FAILED);
-	assert(rec.open_anchor == 2);
+	for (int t = 0; t <= SN_GRACE_SOS_MS; t += 1000) {
+		sight(95, 3, -50); /* still heard: both anchors stay candidates */
+		sight(95, 2, -60);
+		hello(2);
+		hello(3);
+		state(rec.open_anchor, st6, SN_VOICE_CONNECTING, 0); /* never joins */
+		run(1000, 0, 0, 0, 0);
+	}
+	assert(had_phase(SN_CALL_PH_LIVE)); /* short grace, nothing measured: live */
+	/* The SOS grace outlasts SN_PROBE_JOIN_MS, so the call may have moved on
+	 * already: the anchor it is on now reports the failure. */
+	uint8_t a6 = rec.open_anchor;
+
+	state(a6, st6, SN_VOICE_CLOSED, SN_VOICE_R_CONN_FAILED);
+	assert(rec.open_anchor == (a6 == 3 ? 2 : 3));
 	puts("ok: live call follows the anchor's CONN_FAILED");
 
 	/* 7. A new alert (the wearable rebooted) while the old call still runs:
@@ -378,7 +389,7 @@ int main(void)
 	uint8_t st10 = rec.stream;
 
 	state(3, st10, SN_VOICE_STREAMING, 0);
-	run(SN_GRACE_SOS_MS + 10000, 3, st10, 0, 0); /* no sightings for 13 s */
+	run(SN_GRACE_SOS_MS + 10000, 3, st10, 0, 0); /* no sightings through the grace and 10 s more */
 	sn_loc_tick(now);
 	assert(sn_loc_get(93, &loc10) && loc10.anchor_id == 3 && loc10.rssi_avg == -47);
 	/* The link gone and no beacons yet: LOST after the usual expiry. */
@@ -387,5 +398,74 @@ int main(void)
 	sn_loc_tick(now);
 	assert(sn_loc_get(93, &loc10) && loc10.anchor_id == 0);
 	puts("ok: a wearable in a call stays located at the call's anchor");
+
+	/* 11. A fall whose every anchor is too weak for voice: at the grace end,
+	 * NO_VOICE closes the link and ends the call; no LIVE. */
+	reset();
+	for (int i = 0; i < 2; i++) {
+		sight(94, 3, -50);
+		sight(94, 2, -60);
+		now += 1000000;
+	}
+	sn_calls_alert(94, 7, SN_EVT_FALL, now);
+	struct sn_loc_alert_at at11 = {.wearable_id = 94, .event_seq = 7, .anchor_id = 3};
+
+	sn_calls_alert_at(&at11, now);
+	uint8_t st11 = rec.stream;
+	int64_t t11 = now;
+
+	while (sn_calls_status(cs, 2) == 1 && now - t11 < (SN_GRACE_FALL_MS + 500) * 1000LL) {
+		uint8_t a11 = rec.open_anchor;
+
+		state(a11, st11, SN_VOICE_STREAMING, 0);
+		run(500, a11, st11, 4, 0); /* 25% loss on every anchor */
+	}
+	assert(!had_phase(SN_CALL_PH_LIVE) && had_phase(SN_CALL_PH_NO_VOICE));
+	assert(rec.last_event.phase == SN_CALL_PH_NO_VOICE && rec.last_event.wearable_id == 94);
+	assert(rec.last_event.reason == SN_VOICE_R_LINK_LOST);
+	assert(rec.close_reason == SN_VOICE_R_ROOT_CLOSED);
+	assert(now - t11 >= SN_GRACE_FALL_MS * 1000LL);
+	assert(sn_calls_status(cs, 2) == 0);
+	sn_calls_alert(94, 7, SN_EVT_FALL, now); /* relayed late: ignored */
+	assert(sn_calls_status(cs, 2) == 0);
+	puts("ok: every link too weak: NO_VOICE, no call");
+
+	/* 12. Links that fail the probe but are under the NO_VOICE limit still go
+	 * live on the least bad one. */
+	reset();
+	for (int i = 0; i < 2; i++) {
+		sight(95, 3, -50);
+		sight(95, 2, -60);
+		now += 1000000;
+	}
+	sn_calls_alert(95, 9, SN_EVT_FALL, now);
+	struct sn_loc_alert_at at12 = {.wearable_id = 95, .event_seq = 9, .anchor_id = 3};
+
+	sn_calls_alert_at(&at12, now);
+	uint8_t st12 = rec.stream;
+	int64_t t12 = now;
+
+	while (!had_phase(SN_CALL_PH_LIVE) && now - t12 < (SN_GRACE_FALL_MS + 500) * 1000LL) {
+		uint8_t a12 = rec.open_anchor;
+
+		state(a12, st12, SN_VOICE_STREAMING, 0);
+		run(500, a12, st12, 12, 0); /* about 8% loss: fails 3%, under 15% */
+	}
+	assert(had_phase(SN_CALL_PH_LIVE) && !had_phase(SN_CALL_PH_NO_VOICE));
+	puts("ok: a poor link under the NO_VOICE limit still goes live");
+
+	/* 13. A fall's whole grace with no anchor ever streaming: NO_VOICE. */
+	reset();
+	for (int i = 0; i < 2; i++) {
+		sight(96, 3, -50);
+		now += 1000000;
+	}
+	sn_calls_alert(96, 1, SN_EVT_FALL, now);
+	run(SN_GRACE_FALL_MS + 100, 0, 0, 0, 0);
+	assert(!had_phase(SN_CALL_PH_LIVE));
+	assert(rec.last_event.phase == SN_CALL_PH_NO_VOICE);
+	assert(rec.last_event.reason == SN_VOICE_R_CONN_FAILED);
+	assert(sn_calls_status(cs, 2) == 0);
+	puts("ok: no link at all in a fall's grace: NO_VOICE");
 	return 0;
 }

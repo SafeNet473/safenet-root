@@ -18,6 +18,14 @@
  * skipping busy anchors and those with a poor mesh link (sn_calls_hello). Near
  * the end of the grace, settle on the best anchor measured so far.
  *
+ * Weak link: when the grace timer ends and no anchor passed its probe, and the
+ * best loss measured (or one still being probed) is above
+ * CONFIG_SN_CALLS_NOVOICE_LOSS_PCT, no voice opens: close any link, report
+ * SN_CALL_PH_NO_VOICE and end the call. The alert stands (the Pi rings the
+ * family without a voice line). With nothing measured yet, a short grace (SOS)
+ * goes live and keeps looking as before; a grace long enough to have probed
+ * (SN_NOVOICE_UNMEASURED_MS) with no anchor streaming is NO_VOICE too.
+ *
  * Live: when the grace timer ends, report SN_CALL_PH_LIVE. Frames with an audio
  * session go to the Pi and the Pi's frames go down. The anchor is now pinned:
  * location changes are ignored. If it reports RECONNECTING, tell the Pi
@@ -36,6 +44,14 @@
 
 #define SN_CALLS_MAX 2
 
+/* ESP-IDF builds take it from Kconfig; the PC tests use the default. */
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#endif
+#ifndef CONFIG_SN_CALLS_NOVOICE_LOSS_PCT
+#define CONFIG_SN_CALLS_NOVOICE_LOSS_PCT 15
+#endif
+
 /* Starting values, to be tuned on real links. On the bench, 0.7% loss was a good
  * link and 7.8% a poor one. */
 #define SN_PROBE_MS           2000
@@ -43,6 +59,9 @@
 #define SN_PROBE_MAX_LOSS_PCT 3
 #define SN_CALLS_MIN_MESH_RSSI (-80) /* Test 2: LC3 stalls below about this */
 #define SN_CALLS_HELLO_MAX_MS 10000
+/* A grace at least this long with no probe measured at all ends NO_VOICE: one
+ * join timeout and one probe, plus a margin. Shorter (SOS) goes live unmeasured. */
+#define SN_NOVOICE_UNMEASURED_MS (SN_PROBE_JOIN_MS + SN_PROBE_MS + 1000)
 
 struct sn_calls_ops {
 	/* Reliable mesh send to one anchor ESP. */

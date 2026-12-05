@@ -1,6 +1,8 @@
 /* Root glue for sn_calls: mesh and Pi link ops, its 10 ms tick, console lines.
- *   SN t=<s> CALL <GRACE|LIVE|REPAIRING|ENDED|CANCELLED|NO_CALL> w=<id> a=<anchor>
- *              stream=<id> kind=<FALL|SOS> reason=<n>
+ *   SN t=<s> CALL <GRACE|LIVE|REPAIRING|ENDED|CANCELLED|NO_CALL|NO_VOICE> w=<id>
+ *              a=<anchor> stream=<id> kind=<FALL|SOS> reason=<n>
+ *   NO_VOICE: the grace ended with every link too weak for voice; the call is
+ *   over, the alert stands. The wearable is told with reminder id 16.
  *   SN t=<s> CALLSTAT stream=<id> w=<id> a=<anchor> live=<0|1> vstate=<n>
  *              probe_rx=<n> probe_lost=<n> audio=<n> pi_rx=<n> pi_gaps=<n> tried=<n>
  *   SN t=<s> REMOTE <call|end> w=<id> <ok|busy|none>
@@ -28,12 +30,18 @@ void sn_calls_root_rx(uint8_t a, const uint8_t mac[6], uint8_t type, const uint8
 #include "freertos/task.h"
 #include "esp_mac.h"
 #include "esp_mesh.h"
+#ifdef CONFIG_SN_REMINDERS
+#include "sn_remind.h" /* sn_remind_send(wearable_id, reminder_id) */
+#endif
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "driver/uart.h"
 
 #include "sn_calls.h"
 #include "sn_pi_link.h"
+
+/* The reminder id that tells a wearable "no voice line" (contract 2026-12-05). */
+#define NO_VOICE_REMIND_ID 16
 
 static const char *TAG = "calls";
 
@@ -129,12 +137,21 @@ static void op_up(uint8_t w, const uint8_t *p, size_t n)
 static void op_event(const sn_call_event_t *e)
 {
 	static const char *const ph[] = {"?", "GRACE", "LIVE", "REPAIRING", "ENDED", "CANCELLED",
-					 "NO_CALL"};
+					 "NO_CALL", "NO_VOICE"};
 
 	printf("SN t=%.1f CALL %s w=%u a=%u stream=%u kind=%s reason=%u\n", now_s(),
-	       e->phase < 7 ? ph[e->phase] : "?", e->wearable_id, e->anchor_id, e->stream_id,
-	       e->kind == SN_EVT_FALL ? "FALL" : e->kind == SN_EVT_SOS ? "SOS" : "?", e->reason);
+	       e->phase < sizeof(ph) / sizeof(ph[0]) ? ph[e->phase] : "?", e->wearable_id, e->anchor_id,
+	       e->stream_id, e->kind == SN_EVT_FALL ? "FALL" : e->kind == SN_EVT_SOS ? "SOS" : "?",
+	       e->reason);
 	(void)sn_pi_link_send(SN_T_CALL_EVENT, e->wearable_id, e, sizeof(*e));
+	if (e->phase == SN_CALL_PH_NO_VOICE) {
+		/* HOOK (reminders branch): tell the wearable no call is coming, so it
+		 * plays its NO_VOICE clip ("Help has been told, but I can't connect a
+		 * call here..."). Reminder id 16 = NO_VOICE (contract 2026-12-05). */
+#ifdef CONFIG_SN_REMINDERS
+		sn_remind_send(e->wearable_id, NO_VOICE_REMIND_ID);
+#endif
+	}
 }
 
 static const struct sn_calls_ops ops = {
