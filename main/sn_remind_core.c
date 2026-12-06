@@ -34,6 +34,7 @@ void sn_remind_init(const struct sn_remind_ops *o, uint8_t seq_start)
 bool sn_remind_id_valid(uint8_t id)
 {
 	return id == SN_REMIND_MEDS || id == SN_REMIND_PHONE || id == SN_REMIND_STATION ||
+	       id == SN_REMIND_WATER ||
 	       id == SN_REMIND_NO_VOICE;
 }
 
