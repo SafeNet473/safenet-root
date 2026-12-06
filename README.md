@@ -42,7 +42,16 @@ The mesh settings (`CONFIG_SN_MESH_CHANNEL`, `CONFIG_SN_MESH_ID_LAST`,
 | `SN_PI_LINK_CONSOLE` | y | Voice frames share the USB console with the text log |
 | `SN_PI_CONSOLE_BAUD` | 921600 | Console rate after boot (ROM and boot log stay at 115200) |
 | `SN_CALLS` | y | Alerts become voice calls |
+| `SN_CALLS_NOVOICE_LOSS_PCT` | 15 | At the grace end, if no anchor passed its probe and the best loss is above this, open no voice: `CALL NO_VOICE`, call over, alert stands |
 | `SN_VOICE_TEST` | n | Test build: measure the voice path to each anchor (anchors run `SN_VOICE_LOOPBACK`) |
+
+## Call timing
+
+Cancel windows (common `SN_GRACE_*`): fall 20 s, SOS 5 s, from the first
+ALERT. At the end the call goes LIVE, or NO_VOICE when every measured link
+was too weak (or a fall's whole grace found none). NO_VOICE is final for the
+call; with the reminders build (`CONFIG_SN_REMINDERS`) the root also sends the
+wearable reminder id 16 so it says help is coming without a call.
 
 ## Provisioning
 

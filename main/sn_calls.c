@@ -2,6 +2,7 @@
  * so tools/test_sn_calls.c runs it on the PC with simulated anchors. Every op
  * is called with the lock held: ops must not block. */
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -245,6 +246,51 @@ static void go_live(struct call *c)
 	c->repairing = false;
 	c->giveup_us = 0;
 	event(c, SN_CALL_PH_LIVE, SN_VOICE_R_NONE);
+}
+
+/* Lock held, at the grace end. Loss (per mille) of the best link measured in
+ * this grace: a passed probe counts as 0, a probe still running counts once it
+ * has half its frames. UINT32_MAX: nothing measured. */
+static uint32_t grace_best_loss_pm(const struct call *c)
+{
+	uint32_t best = c->best_anchor ? c->best_loss_pm : UINT32_MAX;
+
+	if (c->anchor && c->probe_done && c->probe_ok) {
+		return 0;
+	}
+	if (c->anchor && !c->probe_done && c->vstate == SN_VOICE_STREAMING) {
+		uint32_t total = c->p_rx + c->p_lost;
+
+		if (total >= SN_PROBE_MS / 40) {
+			uint32_t loss_pm = c->p_lost * 1000 / total;
+
+			if (loss_pm < best) {
+				best = loss_pm;
+			}
+		}
+	}
+	return best;
+}
+
+/* Lock held, grace over. Every link measured was too weak, or a long grace
+ * measured none: report NO_VOICE and end the call (the alert stands). True if
+ * the call was ended. */
+static bool no_voice(struct call *c, int64_t now)
+{
+	uint32_t loss_pm = grace_best_loss_pm(c);
+
+	if (loss_pm == UINT32_MAX) {
+		if (now - c->start_us < SN_NOVOICE_UNMEASURED_MS * 1000LL) {
+			return false; /* short grace (SOS): go live and keep looking */
+		}
+	} else if (loss_pm <= CONFIG_SN_CALLS_NOVOICE_LOSS_PCT * 10) {
+		return false;
+	}
+	close_link(c, SN_VOICE_R_ROOT_CLOSED);
+	event(c, SN_CALL_PH_NO_VOICE,
+	      loss_pm == UINT32_MAX ? SN_VOICE_R_CONN_FAILED : SN_VOICE_R_LINK_LOST);
+	free_call(c);
+	return true;
 }
 
 /* ---- API ---------------------------------------------------------------- */
@@ -618,6 +664,9 @@ static void tick_call(struct call *c, int64_t now)
 		return;
 	}
 	if (!c->live && now >= c->grace_end_us) {
+		if (no_voice(c, now)) {
+			return;
+		}
 		go_live(c);
 	}
 	if (!c->anchor) {

@@ -41,6 +41,19 @@ config SN_CALLS
         of the grace period, moves a failing call to another anchor. The Pi
         (UART1) gets the audio.
 
+config SN_CALLS_NOVOICE_LOSS_PCT
+    int "Root: no voice line above this probe loss, percent"
+    depends on SN_CALLS
+    range 0 100
+    default 15
+    help
+        At the end of the grace period, if no anchor passed its probe
+        (SN_PROBE_MAX_LOSS_PCT) and the best loss measured is above this,
+        the root opens no voice line: it reports CALL NO_VOICE, ends the
+        call and leaves the alert standing. At or below it, the call goes
+        live on the least bad anchor, as before. On the bench, 0.7% loss was
+        a good link and 7.8% a poor but usable one.
+
 config SN_VOICE_TEST
     bool "Test only: root measures the voice path to each anchor"
     default n
@@ -70,5 +83,14 @@ config SN_VOICE_TEST_UP_BATCH
     int "Test: frames per uplink mesh packet"
     range 1 5
     default 2
+
+config SN_REMINDERS
+    bool "Root: reminders to wearables (sn_remind)"
+    default y
+    help
+        Console "remind <wid> <id>" (the dashboard's reminder buttons) and
+        the call manager's NO_VOICE: SN_T_CMD to every anchor, which
+        advertises it until the wearable acks. Prints REMIND, REMINDACK and
+        REMINDFAIL lines. The console needs SN_CALLS (it reads the lines).
 
 endmenu

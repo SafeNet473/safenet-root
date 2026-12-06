@@ -34,6 +34,7 @@
  *   SN t=<s> WHERE  w=<id> a=<anchor> rssi=<dBm> age=<s> seen=<a>:<avg>,...
  *   SN t=<s> ALERTAT w=<id> seq=<event_seq> a=<anchor> rssi=<dBm> windows=<n> mac=<anchor ESP>
  *            (once per event, about 5 s after its first ALERT: where it happened)
+ *   SN t=<s> REMIND / REMINDACK / REMINDFAIL: reminders, see sn_remind.h
  */
 #include <stdio.h>
 #include <stddef.h>
@@ -51,6 +52,7 @@
 #include "sn_locate.h"
 #include "sn_voice_test.h"
 #include "sn_calls_root.h"
+#include "sn_remind.h"
 
 static const char *TAG = "root";
 
@@ -193,6 +195,7 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 			       k.layer, k.parent_rssi, k.queued, k.uptime_s, k.uart_ok, k.uart_bad, parent);
 			sn_voice_test_hello(h.src_id, from->addr);
 			sn_calls_root_hello(h.src_id, from->addr, &k);
+			sn_remind_root_hello(h.src_id, from->addr);
 		}
 		return;
 	}
@@ -235,8 +238,8 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		sn_sighting_t s = {0};
 
 		/* 6 bytes: anchor firmware from before the flags byte (no worn info);
-		 * 7: from before the battery bytes. Longer: a newer anchor; read the
-		 * fields this root knows. */
+		 * 7: from before the battery bytes; 10: from before remind_ack (left
+		 * 0). Longer: a newer anchor; read the fields this root knows. */
 		if (h.len < SN_SIGHTING_LEN_V1) {
 			n_bad++;
 			return;
@@ -257,6 +260,7 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		}
 		printf("\n");
 		sn_loc_sighting(h.src_id, from->addr, &s, esp_timer_get_time());
+		sn_remind_root_sighting(h.src_id, &s);
 		break;
 	}
 	case SN_T_ALERT: {
@@ -384,6 +388,7 @@ void root_start(void)
 {
 	ESP_LOGI(TAG, "root ready: waiting for anchors");
 	sn_voice_test_start(); /* before rx_task, which calls into it */
+	sn_remind_root_start(); /* before rx_task and the console, which call into it */
 	sn_calls_root_start();
 	xTaskCreate(rx_task, "root_rx", 4096, NULL, 5, NULL);
 	sn_loc_init(on_loc, on_alert_at);
