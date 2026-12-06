@@ -253,17 +253,24 @@ void sn_loc_sighting(uint8_t anchor_id, const uint8_t anchor_mac[6],
 	if (!e) {
 		e = slot_for(w, now_us);
 	}
-	*e = (struct seen){
+	struct seen fresh = {
 		.valid = true, .anchor_id = anchor_id,
 		.rssi_avg = s->rssi_avg, .rssi_max = s->rssi_max, .n_heard = s->n_heard,
 		.t_us = now_us,
 	};
-	memcpy(e->mac, anchor_mac, 6);
+
+	memcpy(fresh.mac, anchor_mac, 6);
+	/* One weak window (n_heard < SN_LOC_MIN_HEARD) must not wipe out the last
+	 * good one: that made the wearable LOST, then FOUND a second later. Keep the
+	 * good window until it expires (SN_LOC_EXPIRE_MS) like a missed one. */
+	if (usable(&fresh, now_us) || !usable(e, now_us)) {
+		*e = fresh;
+	}
 
 	if (sn_seq_newer(s->event_seq, w->loc.event_seq)) {
 		w->loc.event_seq = s->event_seq;
 	}
-	if (usable(e, now_us)) {
+	if (usable(&fresh, now_us)) {
 		w->loc.last_us = now_us;
 		if (w->alert.open) {
 			alert_tally(&w->alert, anchor_id, anchor_mac, s->rssi_avg);
