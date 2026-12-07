@@ -277,8 +277,12 @@ static void handle(const mesh_addr_t *from, const uint8_t *b, int n)
 		printf("SN t=%.1f ALERT w=%u a=%u seq=%u kind=%s rssi=%d\n", now_s(),
 		       al.wearable_id, h.src_id, al.event_seq,
 		       al.kind == SN_EVT_FALL ? "FALL" : al.kind == SN_EVT_SOS ? "SOS"
-		       : al.kind == SN_EVT_CANCEL ? "CANCEL" : "?",
+		       : al.kind == SN_EVT_CANCEL ? "CANCEL"
+		       : al.kind == SN_EVT_REMIND_OK ? "REMIND_OK" : "?",
 		       al.rssi);
+		if (al.kind == SN_EVT_REMIND_OK) {
+			break; /* a reminder confirmed: only reported, not an alarm */
+		}
 		sn_voice_test_alert(h.src_id, al.wearable_id, al.kind);
 		sn_calls_root_alert(&al);
 		sn_loc_alert(h.src_id, from->addr, al.wearable_id, al.event_seq, al.rssi,
