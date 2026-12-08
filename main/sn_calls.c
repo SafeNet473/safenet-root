@@ -352,12 +352,19 @@ void sn_calls_alert(uint8_t w, uint16_t event_seq, uint8_t kind, int64_t now)
 	struct call *c = by_wearable(w);
 
 	if (kind == SN_EVT_CANCEL) {
-		if (c && !c->live) {
+		/* Honoured even once live. The wearable raises CANCEL only in its own
+		 * grace (green does nothing in a live call there), so a cancel is
+		 * always in time on the wearable, but it can reach us after our grace
+		 * has ended: 2026-12-07, wearable 91's cancels arrived 5-9 s after the
+		 * SOS, past SN_GRACE_SOS_MS, and the call rang the family anyway. The
+		 * Pi hangs up its phone call when the phase goes CANCELLED. Only a
+		 * cancel newer than the call's own event counts. */
+		if (c && (int16_t)(event_seq - c->event_seq) > 0) {
 			close_link(c, SN_VOICE_R_CANCELLED);
 			event(c, SN_CALL_PH_CANCELLED, SN_VOICE_R_CANCELLED);
 			free_call(c);
 		}
-		goto out; /* once live, only the Pi ends a call */
+		goto out;
 	}
 	if (kind != SN_EVT_FALL && kind != SN_EVT_SOS) {
 		goto out;

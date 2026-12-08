@@ -218,6 +218,28 @@ int main(void)
 	assert(rec.events == 2);
 	puts("ok: cancel during grace");
 
+	/* 2b. A cancel that arrives after the root went live still ends the call
+	 * (the wearable only cancels from its grace); an older event number doesn't. */
+	reset();
+	for (int i = 0; i < 2; i++) {
+		sight(90, 3, -50);
+		now += 1000000;
+	}
+	sn_calls_alert(90, 10, SN_EVT_SOS, now);
+	st = rec.stream;
+	state(3, st, SN_VOICE_STREAMING, 0);
+	run(SN_GRACE_SOS_MS + 100, 3, st, 0, 0);
+	assert(had_phase(SN_CALL_PH_LIVE) && sn_calls_status(cs, 2) == 1);
+	int closes = rec.closes;
+
+	sn_calls_alert(90, 9, SN_EVT_CANCEL, now); /* older than the call's SOS */
+	assert(rec.closes == closes && sn_calls_status(cs, 2) == 1);
+	sn_calls_alert(90, 11, SN_EVT_CANCEL, now);
+	assert(rec.closes == closes + 1 && rec.close_reason == SN_VOICE_R_CANCELLED);
+	assert(rec.last_event.phase == SN_CALL_PH_CANCELLED);
+	assert(sn_calls_status(cs, 2) == 0);
+	puts("ok: late cancel ends a live call");
+
 	/* 3. Two calls take different anchors; a third gets NO_CALL. */
 	reset();
 	for (int i = 0; i < 2; i++) {
